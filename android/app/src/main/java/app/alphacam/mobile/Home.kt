@@ -1,0 +1,409 @@
+package app.alphacam.mobile
+
+import android.Manifest
+import android.app.AlertDialog
+import android.content.Intent
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.content.pm.PackageManager
+import android.graphics.*
+import android.graphics.drawable.GradientDrawable
+import android.os.*
+import android.view.*
+import android.widget.*
+import android.text.InputType
+import java.util.Locale
+
+class Home : ScannerActivity() {
+    private val ui = Handler(Looper.getMainLooper())
+    private val dark = Color.rgb(12,21,28)
+    private val teal = Color.rgb(89,227,195)
+    private val card = Color.rgb(32,48,57)
+    private lateinit var root: LinearLayout
+    private lateinit var stage: FrameLayout
+    private lateinit var scroll: ScrollView
+    private lateinit var portrait: Button
+    private lateinit var landscape: Button
+    private var vertical = false
+    private lateinit var video: TextureView
+    private lateinit var info: TextView
+    private lateinit var detail: TextView
+    private lateinit var address: TextView
+    private lateinit var panel: LinearLayout
+    private lateinit var start: Button
+    private lateinit var settingsButton: Button
+    private var streaming=false
+    private lateinit var usb: Button
+    private lateinit var wifi: Button
+    private lateinit var lens: Button
+    private lateinit var flash: Button
+    private lateinit var mode: Button
+    private lateinit var rate: Button
+    private lateinit var qr: Button
+    private lateinit var pair: Button
+    private lateinit var dim: Button
+    private lateinit var forget: Button
+    private var wasScanning=false
+    private var dimmed = false
+    private var onScreen = false
+    private var lan = false
+    private var phoneIp = ""
+    private var nextLookup = 0L
+    private val restart = Runnable { if(onScreen && Capture.current == null && scanner == null) request(1) }
+    private fun px(n:Int)=(n*resources.displayMetrics.density).toInt()
+    private fun label(text:String, size:Int, color:Int=Color.WHITE) = TextView(this).also {
+        it.text=text; it.textSize=size.toFloat(); it.setTextColor(color)
+        it.setPadding(px(6),px(2),px(6),px(2));panel.addView(it)
+    }
+    private fun shade(b:Button, active:Boolean) {
+        b.background=GradientDrawable().apply {cornerRadius=px(11).toFloat();setColor(if(active)teal else card)}
+        b.setTextColor(if(active)dark else Color.WHITE)
+        b.isSelected=active
+    }
+    private fun action(name:String, primary:Boolean=false, run:()->Unit)=Button(this).apply{
+        text=name; minHeight=px(48); isAllCaps=false; textSize=14f; minWidth=0; setPadding(4,0,4,0)
+        shade(this,primary);setOnClickListener{run()}
+    }
+    private fun row(vararg items:Button) {
+        val line=LinearLayout(this)
+        items.forEach{b->line.addView(b,LinearLayout.LayoutParams(0,-2,1f).apply{setMargins(px(3),px(3),px(3),px(3))})}
+        panel.addView(line)
+    }
+    override fun onCreate(savedInstanceState:Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        window.statusBarColor=dark;window.navigationBarColor=dark
+        if(Capture.current==null && !Capture.paused && savedInstanceState==null)Capture.mode=0
+        if(Capture.peer==null) Capture.peer=Pairing.load(this)
+        if(Capture.current==null && getSharedPreferences("video",0).getBoolean("preferWifi",true))Capture.peer?.ip="LAN"
+        lan=Capture.peer?.ip?.let{it!="127.0.0.1"}?:true
+        if(Capture.peer!=null && Capture.current==null)Capture.status="Paired   •   Select your link and tap Start"
+        vertical=getSharedPreferences("video",0).getBoolean("portrait",false)
+        root=LinearLayout(this).apply{setBackgroundColor(dark);setPadding(px(12),px(6),px(12),px(6))}
+        stage=FrameLayout(this).apply{setBackgroundColor(Color.BLACK)}
+        video=object:TextureView(this){
+            private var u=.5f
+            private var v=.5f
+            override fun onTouchEvent(e:MotionEvent):Boolean{
+                if(e.action==MotionEvent.ACTION_UP && width>0 && height>0){
+                    u=(e.x/width).coerceIn(0f,1f);v=(e.y/height).coerceIn(0f,1f)
+                    performClick()
+                }
+                return true
+            }
+            override fun performClick():Boolean{
+                super.performClick()
+                brightness(false);Capture.current?.focus(u,v)
+                u=.5f;v=.5f
+                return true
+            }
+        }.apply{isClickable=true;contentDescription="Camera preview. Tap to focus in normal video."}
+        stage.addView(video)
+        stage.addOnLayoutChangeListener{_,l,t,r,b,_,_,_,_->
+            sizePreview(r-l,b-t)
+        }
+        video.surfaceTextureListener=object:TextureView.SurfaceTextureListener{
+            override fun onSurfaceTextureAvailable(s:SurfaceTexture,w:Int,h:Int){ Capture.texture=s;orientPreview(w,h) }
+            override fun onSurfaceTextureSizeChanged(s:SurfaceTexture,w:Int,h:Int){orientPreview(w,h)}
+            override fun onSurfaceTextureUpdated(s:SurfaceTexture){}
+            override fun onSurfaceTextureDestroyed(s:SurfaceTexture):Boolean {
+                Capture.texture=null;releaseScanner()
+                if(Capture.current?.media!=2)Capture.current?.finishFromScreen(false)
+                return true
+            }
+        }
+        stage.setOnClickListener{brightness(false)}
+        root.addView(stage,LinearLayout.LayoutParams(0,-1,1f))
+        scroll=ScrollView(this)
+        root.addView(scroll,LinearLayout.LayoutParams(px(306),-1))
+        panel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(px(10),0,0,0)}
+        scroll.addView(panel)
+        label("AlphaCam",22).typeface=Typeface.DEFAULT_BOLD
+        info=label("",14,teal).apply{minLines=2}
+        usb=action("USB"){choose(false)}
+        wifi=action("WiFi"){choose(true)}
+        row(usb,wifi)
+        address=label("",13)
+        start=action("Start",true){if(Capture.current!=null)halt(true) else request(1)}
+        row(start,action("Stop"){halt(false)})
+        lens=action("Use front"){
+            val live=Capture.current!=null
+            if(live)halt(false)
+            Capture.front=!Capture.front
+            if(live)ui.postDelayed(restart,750)
+        }
+        mode=action("Resolution"){qualityDialog()}
+        rate=action("Bitrate"){qualityDialog()}
+        landscape=action("Landscape"){selectOrientation(false)}
+        portrait=action("Portrait"){selectOrientation(true)}
+        row(landscape,portrait)
+        row(mode,rate)
+        qr=action("Scan PC QR"){if(scanner!=null)halt(false) else request(2)}
+        pair=action("Manual pairing"){manual()}
+        settingsButton=action("Settings"){settings()}
+        flash=action("Flash off"){Capture.current?.let{it.light(!it.lit)}}
+        row(settingsButton,flash)
+        dim=action("Dim screen"){brightness(!dimmed)}
+        row(lens,dim)
+        row(qr,pair)
+        forget=action("Forget PC"){
+            AlertDialog.Builder(this).setTitle("Forget the paired PC?").setMessage("Also select Forget phone on Windows.")
+                .setNegativeButton("Cancel",null).setPositiveButton("Forget"){_,_->
+                    halt(false);Capture.peer=null;getSharedPreferences("pair",0).edit().clear().apply()
+                    Capture.status="Scan the PC QR to pair"
+                }.show()
+        }
+        row(forget)
+        detail=label("",12,Color.LTGRAY)
+        setContentView(root)
+        selectButtons()
+        selectOrientation(vertical)
+        ui.post(refresh)
+    }
+    private fun selectOrientation(tall:Boolean) {
+        if(scanner!=null)return
+        vertical=tall
+        getSharedPreferences("video",0).edit().putBoolean("portrait",tall).apply()
+        requestedOrientation=if(tall)ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+        shade(portrait,tall);shade(landscape,!tall)
+        Capture.portrait=tall
+        // Keep the same TextureView and capture session while the window turns.
+        root.orientation=if(tall)LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+        stage.layoutParams=if(tall)LinearLayout.LayoutParams(-1,0,1f) else LinearLayout.LayoutParams(0,-1,1f)
+        val controlsHeight=minOf(px(337),resources.displayMetrics.heightPixels*43/100)
+        scroll.layoutParams=if(tall)LinearLayout.LayoutParams(-1,controlsHeight) else LinearLayout.LayoutParams(px(306),-1)
+        panel.setPadding(if(tall)0 else px(10),if(tall)px(4) else 0,0,0)
+        scroll.scrollTo(0,0)
+        stage.post{sizePreview(stage.width,stage.height)}
+    }
+    override fun onConfigurationChanged(newConfig:Configuration){
+        super.onConfigurationChanged(newConfig)
+        if(!::portrait.isInitialized)return
+        if(vertical)scroll.layoutParams=LinearLayout.LayoutParams(-1,minOf(px(337),resources.displayMetrics.heightPixels*43/100))
+        stage.post{sizePreview(stage.width,stage.height)}
+    }
+    private fun sizePreview(availableW:Int,availableH:Int) {
+        if(availableW<=0||availableH<=0)return
+        val x=if(vertical)9 else 16
+        val y=if(vertical)16 else 9
+        val w=minOf(availableW,availableH*x/y)
+        val h=w*y/x
+        if(video.layoutParams.width!=w||video.layoutParams.height!=h)
+            video.layoutParams=FrameLayout.LayoutParams(w,h,Gravity.CENTER)
+        orientPreview(w,h)
+    }
+    private fun orientPreview(width:Int,height:Int){
+        if(width<=0||height<=0)return
+        val w=width.toFloat();val h=height.toFloat()
+        val transform=Matrix()
+        // Camera2 TextureView already applies the sensor transform. Undo only
+        // the display turn, mapping corners to preserve the selected aspect.
+        if(!vertical && scanner==null){
+            val source=floatArrayOf(0f,0f,w,0f,w,h,0f,h)
+            val target=floatArrayOf(0f,h,0f,0f,w,0f,w,h)
+            transform.setPolyToPoly(source,0,target,0,4)
+        }
+        video.setTransform(transform)
+    }
+    private fun settings(){
+        val active=Capture.current
+        val prefs=getSharedPreferences("video",0)
+        val box=LinearLayout(this).apply{
+            orientation=LinearLayout.VERTICAL
+            setPadding(px(20),px(8),px(20),px(12))
+        }
+        fun textLine(s:String,heading:Boolean=false){
+            box.addView(TextView(this).apply{
+                text=s;textSize=if(heading)17f else 14f;setTextColor(if(heading)teal else Color.LTGRAY)
+                setPadding(0,px(if(heading)14 else 4),0,px(5))
+                if(heading && Build.VERSION.SDK_INT>=28)isAccessibilityHeading=true
+            })
+        }
+        textLine("Send to Windows",true)
+        val send=RadioGroup(this)
+        listOf("Video only","Video and microphone","Microphone only").forEachIndexed{i,s->
+            send.addView(RadioButton(this).apply{id=300+i;text=s;minHeight=px(48);isEnabled=active==null})
+        }
+        send.check(300+Capture.mode)
+        box.addView(send)
+        textLine(if(active!=null)"Stop streaming to change the microphone. "+(active.voice?.source?:"")
+            else "The mic starts only when you press Start. Video only is the default on a fresh launch.")
+        textLine("48 kHz mono   /   Opus 320 kbps\nRequests a 24 bit stereo input. Uses the format available on this phone. Noise reduction is on Windows.")
+        textLine("Focus and detail",true)
+        textLine(if(active?.highSpeed==true)"High speed capture • Camera managed focus" else if(active?.af==true)"Continuous video focus • Tap the preview to focus" else "Use 30 FPS for tap focus on supported lenses. High speed video needs more light.")
+        box.addView(action("Resolution, FPS and bitrate"){qualityDialog()}.apply{isEnabled=active==null||active.ready;minHeight=px(48)})
+        box.addView(action("Refocus centre"){Capture.current?.focus(.5f,.5f)}.apply{isEnabled=active?.af==true;minHeight=px(48)})
+        textLine("Connection and power",true)
+        val prefer=CheckBox(this).apply{text="Prefer WiFi when opening AlphaCam";isChecked=prefs.getBoolean("preferWifi",true);minHeight=px(48)}
+        val dimStart=CheckBox(this).apply{text="Dim the screen during streaming";isChecked=prefs.getBoolean("dimStart",false);minHeight=px(48)}
+        box.addView(prefer);box.addView(dimStart)
+        textLine("On your PC enable automatic discovery in Settings. The phone stays in control of Start and Stop.")
+        AlertDialog.Builder(this).setTitle("Settings").setView(ScrollView(this).apply{addView(box)})
+            .setNegativeButton("Cancel",null).setPositiveButton("Save"){_,_->
+                if(active==null && Capture.current==null)Capture.mode=send.checkedRadioButtonId-300
+                prefs.edit().putBoolean("preferWifi",prefer.isChecked).putBoolean("dimStart",dimStart.isChecked).apply()
+                if(Capture.current!=null)brightness(dimStart.isChecked)
+            }.show()
+    }
+    private fun qualityDialog(){
+        val isUsb=!lan
+        val session=Capture.current
+        val box=LinearLayout(this).apply{
+            orientation=LinearLayout.VERTICAL
+            setPadding(px(22),px(8),px(22),px(4))
+        }
+        val sizes=RadioGroup(this).apply{orientation=RadioGroup.HORIZONTAL}
+        fun option(h:Int)=RadioButton(this).apply{
+            id=h
+            text=if(h==720)"720p   HD" else "1080p   Full HD"
+            textSize=15f
+        }
+        sizes.addView(option(720));sizes.addView(option(1080))
+        val rates=RadioGroup(this).apply{orientation=RadioGroup.HORIZONTAL}
+        for(f in intArrayOf(30,60))rates.addView(RadioButton(this).apply{id=f;text="$f FPS";textSize=15f})
+        rates.check(Quality.fps(this,isUsb))
+        val auto=CheckBox(this).apply{text="Auto bitrate";textSize=15f}
+        val value=TextView(this).apply{setTextColor(teal);textSize=17f}
+        val slider=SeekBar(this).apply{min=2;max=40;keyProgressIncrement=1;contentDescription="Video bitrate in megabits per second"}
+        val hint=TextView(this).apply{setTextColor(Color.LTGRAY);textSize=13f}
+        listOf(sizes,rates,auto,value,slider,hint).forEach{box.addView(it)}
+        fun update(){
+            val height=sizes.checkedRadioButtonId
+            val suggested=StreamPolicy.target(height,if(isUsb)1 else 0,0,0,0,rates.checkedRadioButtonId)/1000000.0
+            slider.isEnabled=!auto.isChecked
+            value.text=if(auto.isChecked)"Auto   •   "+suggested+" Mbps" else "Target   •   "+slider.progress+" Mbps"
+            val longSide=height*16/9
+            hint.text=(if(vertical)"$height × $longSide" else "$longSide × $height")+"   /   "+rates.checkedRadioButtonId+" FPS\n"+
+                if(rates.checkedRadioButtonId==60)"Use bright light. Actual FPS is shown during streaming."
+                else "30 FPS allows longer exposures in low light."
+        }
+        fun load(height:Int){
+            val saved=Quality.rate(this,isUsb,height)
+            auto.isChecked=saved==0
+            slider.progress=if(saved!=0)saved else if(height==720)12 else 24
+            update()
+        }
+        sizes.check(Quality.height(this,isUsb))
+        load(sizes.checkedRadioButtonId)
+        sizes.setOnCheckedChangeListener{_,id->load(id)}
+        rates.setOnCheckedChangeListener{_,_->update()}
+        auto.setOnCheckedChangeListener{_,_->update()}
+        slider.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+            override fun onProgressChanged(v:SeekBar,p:Int,user:Boolean){update()}
+            override fun onStartTrackingTouch(v:SeekBar){}
+            override fun onStopTrackingTouch(v:SeekBar){}
+        })
+        AlertDialog.Builder(this).setTitle(if(isUsb)"USB video" else "WiFi video")
+            .setView(ScrollView(this).apply{addView(box)}).setNegativeButton("Cancel",null)
+            .setPositiveButton("Apply"){_,_->
+                val height=sizes.checkedRadioButtonId
+                val target=if(auto.isChecked)0 else slider.progress
+                if(session!=null && session===Capture.current)session.changeQuality(height,target,rates.checkedRadioButtonId)
+                else if(Capture.current==null)Quality.save(this,isUsb,height,target,rates.checkedRadioButtonId)
+            }.show()
+    }
+    private fun selectButtons(){shade(usb,!lan);shade(wifi,lan);if(Build.VERSION.SDK_INT<30)return;wifi.stateDescription=if(lan)"Selected" else "Available";usb.stateDescription=if(lan)"Available" else "Selected"}
+    private fun choose(useWifi:Boolean){
+        lan=useWifi;selectButtons()
+        Capture.peer?.ip=if(lan)"LAN" else "127.0.0.1"
+        Capture.status=if(Capture.peer==null)"Scan your PC QR to pair" else if(lan)"Select Ethernet on PC and tap Start" else "Select USB on PC and tap Start"
+        nextLookup=0
+    }
+    private fun brightness(on:Boolean){
+        dimmed=on
+        window.attributes=window.attributes.apply{screenBrightness=if(on)0.03f else -1f}
+        dim.text=if(on)"Brighten" else "Dim screen"
+    }
+    private fun halt(pause:Boolean){
+        ui.removeCallbacks(restart);releaseScanner()
+        Capture.current?.finishFromScreen(pause)?:run{ Capture.paused=pause;Capture.status=if(pause)"Paused" else "Stopped" }
+        brightness(false)
+    }
+    private val refresh=object:Runnable{
+        override fun run(){
+            val live=Capture.current!=null
+            if(live && Capture.portrait!=vertical)selectOrientation(Capture.portrait)
+            if(live!=streaming){
+                streaming=live
+                brightness(live && getSharedPreferences("video",0).getBoolean("dimStart",false))
+            }
+            val scanning=scanner!=null
+            if(scanning!=wasScanning){wasScanning=scanning;orientPreview(video.width,video.height)}
+            portrait.isEnabled=!scanning;landscape.isEnabled=!scanning
+            val currentLan=Capture.peer?.ip?.let{it!="127.0.0.1"}?:lan
+            if(currentLan!=lan){lan=currentLan;selectButtons();nextLookup=0}
+            val state=StreamPolicy.state(if(live)1 else 0,if(Capture.paused)1 else 0,if(scanning)1 else 0,if(Capture.peer!=null)1 else 0)
+            if(lan && SystemClock.elapsedRealtime()>=nextLookup){
+                phoneIp=Pairing.wifi();nextLookup=SystemClock.elapsedRealtime()+4000
+            }
+            address.text=if(!lan)"USB   /   Data cable" else if(phoneIp.isEmpty())"Connect phone to WiFi" else "Phone IP   /   "+phoneIp
+            info.showText(Capture.status)
+            settingsButton.showText(when(Capture.mode){1->"Settings • Mic on";2->"Settings • Mic only";else->"Settings"})
+            settingsButton.isEnabled=!scanning
+            val light=Capture.current
+            val available=light?.ready==true && light.hasLight
+            val active=light?.lit==true
+            flash.isEnabled=available
+            flash.alpha=if(available)1f else .55f
+            flash.showText(if(active)"Flash on" else if(live && light?.ready==true && !available)"No flash" else "Flash off")
+            flash.contentDescription=if(active)"Turn flash off" else if(available)"Turn flash on" else "Flash requires live video on a supported lens"
+            if(flash.isSelected!=active)shade(flash,active)
+            val verb=if(state==2)"Resume" else "Start"
+            start.showText(if(state==3)"Pause" else when(Capture.mode){1->"$verb with mic";2->"$verb mic";else->verb})
+            start.isEnabled=!scanning
+            qr.showText(if(scanning)"Cancel" else "Scan PC QR")
+            val height=Quality.height(this@Home,!lan)
+            val selected=Quality.rate(this@Home,!lan,height)
+            mode.showText(height.toString()+"p   /   "+Quality.fps(this@Home,!lan)+" FPS")
+            rate.showText(if(selected==0)"Bitrate  Auto" else "Bitrate  "+selected+" Mbps")
+            mode.textSize=13f;rate.textSize=13f
+            lens.showText(if(Capture.front)"Use rear" else "Use front")
+            for(b in listOf(usb,wifi,lens,mode,rate,qr,pair,forget)){
+                b.isEnabled=when(b){qr->!live;lens->!scanning&&Capture.mode!=2;mode,rate->!scanning&&(!live||Capture.current?.ready==true);else->!live&&!scanning}
+                b.alpha=if(b.isEnabled)1f else 0.45f
+            }
+            val battery=getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            val heat=if(Build.VERSION.SDK_INT>=29)getSystemService(PowerManager::class.java).currentThermalStatus.coerceIn(0,6) else -1
+            val thermal=listOf("Normal","Light","Warm","Hot","Critical","Emergency","Shutdown").getOrElse(heat){"Temperature unavailable"}
+            detail.text=(if(Capture.front)"Front" else "Rear")+"    /    "+battery+"%    /    "+thermal
+            video.alpha=if((live&&Capture.mode!=2)||scanning)1f else 0f
+            video.keepScreenOn=live||scanning
+            ui.postDelayed(this,350)
+        }
+    }
+    private fun TextView.showText(s:String){if(text.toString()!=s)text=s}
+    private fun request(op:Int){
+        if(op==1 && Capture.mode!=0 && checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),4);return
+        }
+        if((op==2 || Capture.mode!=2) && checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){
+            requestPermissions(arrayOf(Manifest.permission.CAMERA),op);return
+        }
+        if(op==2){scan();return}
+        if(Capture.peer==null){Capture.status="Scan the PC QR first";return}
+        if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED && !getPreferences(0).getBoolean("asked",false)){
+            getPreferences(0).edit().putBoolean("asked",true).apply()
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),3);return
+        }
+        try{startForegroundService(Intent(this,Capture::class.java))}catch(e:Exception){Capture.status="Open the app and try again"}
+    }
+    override fun onRequestPermissionsResult(code:Int,names:Array<out String>,grants:IntArray){
+        super.onRequestPermissionsResult(code,names,grants)
+        if(code==3 || grants.firstOrNull()==PackageManager.PERMISSION_GRANTED)request(if(code==2)2 else 1)
+        else Capture.status=if(code==4)"Allow microphone access or choose video only" else "Allow Camera in app permissions"
+    }
+    private fun manual(){
+        if(Capture.peer!=null){Capture.status="Already paired. Select USB or WiFi.";return}
+        val pin=EditText(this).apply{hint="PC fingerprint";inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS}
+        AlertDialog.Builder(this).setTitle("Verify your PC").setMessage("Enter the 32 characters shown in Manual pairing on the PC.")
+            .setView(pin).setNegativeButton("Cancel",null).setPositiveButton("Pair"){_,_->
+                try{
+                    Capture.peer=Pairing.create(if(lan)"LAN" else "127.0.0.1",pin.text.toString().replace(" ","").uppercase(Locale.ROOT),null)
+                    Capture.status="Tap Start and compare the codes"
+                }catch(e:Exception){Capture.status="Check the fingerprint"}
+            }.show()
+    }
+    override fun onResume(){super.onResume();onScreen=true;orientPreview(video.width,video.height)}
+    override fun onPause(){onScreen=false;ui.removeCallbacks(restart);if(scanner!=null){releaseScanner();Capture.status="Scan cancelled"};super.onPause()}
+    override fun onDestroy(){ui.removeCallbacksAndMessages(null);releaseScanner();super.onDestroy()}
+}

@@ -1,0 +1,624 @@
+package app.alphacam.mobile;
+
+import android.Manifest;
+import android.app.*;
+import android.content.*;
+import android.content.pm.*;
+import android.graphics.SurfaceTexture;
+import android.hardware.camera2.*;
+import android.media.*;
+import android.os.*;
+import android.util.*;
+import android.view.Surface;
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.*;
+import java.util.*;
+import java.util.concurrent.*;
+import javax.net.ssl.SSLSocket;
+
+public class Capture extends Service {
+    static volatile Link current;
+    static volatile String status="Scan the QR shown on your PC";
+    static volatile Pairing peer;
+    static volatile SurfaceTexture texture;
+    static volatile boolean front,portrait;
+    static volatile boolean paused;
+    static volatile int mode; // Zero for video, one for video and mic, two for mic only.
+    static volatile int previewWidth=640,previewHeight=360;
+    static final String STOP="app.alphacam.STOP";
+    public IBinder onBind(Intent i){return null;}
+    public int onStartCommand(Intent intent,int flags,int start){
+        if(intent==null || STOP.equals(intent.getAction()) || peer==null){
+            end(false,"Stopped");return START_NOT_STICKY;
+        }
+        if(current!=null)return START_NOT_STICKY;
+        NotificationManager nm=getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel("live","Active camera",NotificationManager.IMPORTANCE_LOW));
+        PendingIntent stop=PendingIntent.getService(this,0,new Intent(this,Capture.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent show=PendingIntent.getActivity(this,1,new Intent(this,Home.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE);
+        Notification n=new Notification.Builder(this,"live").setSmallIcon(R.drawable.aperture).setContentTitle("AlphaCam")
+            .setContentText(mode==0?"Video active":mode==1?"Microphone and video active":"Microphone active").setOngoing(true).setContentIntent(show)
+            .addAction(new Notification.Action.Builder(null,"Stop",stop).build()).build();
+        try{
+            if(Build.VERSION.SDK_INT>=30){
+                int types=mode==2?0:ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
+                if(mode!=0)types|=ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+                startForeground(41,n,types);
+            }else startForeground(41,n);
+            paused=false;current=new Link(peer,front,texture);current.begin();
+        }catch(Exception e){end(false,"Open AlphaCam and allow the camera");}
+        return START_NOT_STICKY;
+    }
+    void end(boolean pause,String state){
+        Link old=current;current=null;paused=pause;status=state;
+        if(old!=null)old.close();
+        stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
+    }
+    public void onDestroy(){
+        Link old=current;current=null;if(old!=null){old.close();status="Stopped";}
+        super.onDestroy();
+    }
+    final class Link {
+        final Pairing pair;
+        final int media=mode;
+        volatile Voice voice;
+        volatile long lastVideo,lastAudio;
+        final ArrayBlockingQueue<byte[]> audio=new ArrayBlockingQueue<>(5);
+        CaptureRequest.Builder focusBuilder;
+        volatile boolean highSpeed;
+        volatile boolean af,hasLight,lit;
+        long lightChange;
+        long focusRun;
+        int w,h,requested;
+        volatile boolean ready;
+        Range<Integer> limits;
+        long sentBytes;
+        int revision;
+        String warning="";
+        int lastHeight,lastRate,lastFps;
+        int targetFps=30, sensorFps=30;
+
+        int dropped;
+        String notice="";
+        long firstPts=-1;
+        int frameCount;
+        final boolean selfie;
+        final SurfaceTexture screen;
+        final Handler main=new Handler(Looper.getMainLooper());
+        final HandlerThread thread=new HandlerThread("AlphaCam capture");
+        final Handler handler;
+        volatile boolean closed;
+        volatile SSLSocket socket;
+        volatile ServerSocket inbound;
+        volatile DatagramSocket discovery;
+        final boolean usb;
+        volatile long cooldown;
+        int applied;
+        int bitrate(){
+            int thermal=Build.VERSION.SDK_INT>=29?getSystemService(PowerManager.class).getCurrentThermalStatus():0;
+            boolean busy=SystemClock.elapsedRealtime()<cooldown;
+            int goal=StreamPolicy.target(h,usb?1:0,thermal,busy?1:0,requested,targetFps);
+            warning=thermal>=3?"   •   Heat":busy?"   •   Slow link":!limits.contains(goal)?"   •   Codec limit":"";
+            return limits.clamp(goal);
+        }
+        Socket awaitDesktop()throws Exception{
+            String local=Pairing.wifi();
+            if(local.isEmpty())throw new IOException("WiFi is off");
+            status="WiFi   •   Phone IP   "+local;
+            ServerSocket listener=new ServerSocket();
+            inbound=listener;
+            try{
+                listener.setReuseAddress(true);
+                listener.bind(new InetSocketAddress(Pairing.address(local),Pairing.PORT),1);
+                listener.setSoTimeout(30000);
+                if(closed)throw new IOException();
+                new Thread(()->{
+                    try(DatagramSocket udp=new DatagramSocket(Pairing.PORT+1)){
+                        discovery=udp;udp.setSoTimeout(900);
+                        byte[] query="ALPHACAM_FIND_2".getBytes(StandardCharsets.US_ASCII);
+                        byte[] answer="ALPHACAM_HERE_2".getBytes(StandardCharsets.US_ASCII);
+                        while(!closed && !listener.isClosed()){
+                            DatagramPacket pkt=new DatagramPacket(new byte[64],64);
+                            try{udp.receive(pkt);}catch(SocketTimeoutException ignored){continue;}
+                            if(!pkt.getAddress().isSiteLocalAddress()||pkt.getLength()!=query.length||
+                                !Arrays.equals(query,Arrays.copyOf(pkt.getData(),pkt.getLength())))continue;
+                            udp.send(new DatagramPacket(answer,answer.length,pkt.getAddress(),pkt.getPort()));
+                        }
+                    }catch(IOException ignored){}
+                },"AlphaCam local discovery").start();
+                Socket host=listener.accept();
+                if(!host.getInetAddress().isSiteLocalAddress()||closed){host.close();throw new IOException();}
+                return host;
+            }finally{listener.close();if(discovery!=null)discovery.close();}
+        }
+        CameraDevice cam;CameraCaptureSession session;
+        MediaCodec codec;
+        Surface input,preview;
+        final ArrayBlockingQueue<byte[]> free=new ArrayBlockingQueue<>(8);
+        final ArrayBlockingQueue<Packet> pending=new ArrayBlockingQueue<>(8);
+        record Packet(byte[] data,int size,boolean key,long pts,int height,int mbps,int target,int turns,int nominal){}
+        int rotation(){
+            int display=portrait?0:90;
+            Integer sensor=props.get(CameraCharacteristics.SENSOR_ORIENTATION);
+            int sensorDegrees=sensor!=null?sensor:(selfie?270:90);
+            // The encoder receives the unmirrored sensor buffer.
+            return ((sensorDegrees+(selfie?display:-display)+360)%360)/90;
+        }
+        long gen,prev=-1,tick;
+        int fps;
+        byte[] config=new byte[0];boolean needIDR=true;
+        volatile long lastWrite;
+        String camera;
+        CameraCharacteristics props;
+        Link(Pairing p,boolean f,SurfaceTexture t){
+            pair=p;usb="127.0.0.1".equals(p.ip);selfie=f;screen=t;
+            h=Quality.height(Capture.this,usb);w=h*16/9;
+            requested=Quality.rate(Capture.this,usb,h);
+            targetFps=Quality.fps(Capture.this,usb);
+            thread.start();handler=new Handler(thread.getLooper());
+        }
+        void finishFromScreen(boolean pause){if(current==this)end(pause,pause?"Paused":"Stopped");}
+        void fail(String msg){main.post(()->{if(current==this)end(false,msg);});}
+        void begin(){
+            status="Connecting to PC";
+            new Thread(()->{
+                try{
+                    Socket accepted=usb?null:awaitDesktop();
+                    SSLSocket s=pair.open(accepted);socket=s;
+                    s.setSendBufferSize(393216);
+                    if(closed){s.close();return;}
+                    if(pair.mode==2)status="Match on PC   "+pair.check();
+                    gen=pair.authenticate(s,Capture.this);
+                    if(closed){s.close();return;}
+                    status="Opening "+(selfie?"front":"rear")+" camera";
+                    DataOutputStream out=new DataOutputStream(new BufferedOutputStream(s.getOutputStream(),65536));
+                    out.writeInt(w);out.writeInt(h);out.writeByte(media);out.flush();
+                    lastWrite=SystemClock.elapsedRealtime();
+                    lastAudio=lastVideo=lastWrite;
+                    if(media!=2)handler.post(this::prepare);
+                    if(media!=0){
+                        try{
+                            voice=new Voice(getSystemService(AudioManager.class),data->{
+                                if(!audio.offer(data)){audio.poll();audio.offer(data);}
+                            },this::fail);
+                            if(closed)return;
+                            voice.start();
+                        }catch(LinkageError e){fail("Opus unavailable. Choose video only.");return;}
+                    }
+                    main.postDelayed(this::watchdog,1000);
+                    new Thread(()->{
+                        try{
+                            DataInputStream commands=new DataInputStream(s.getInputStream());
+                            while(!closed){
+                                if(commands.readLong()!=gen)break;
+                                int height=commands.readInt(),rate=commands.readInt();
+                                int nominal=commands.readInt(),action=commands.readInt();
+                                if(action<0||action>5 || media==2)break;
+                                if(!Quality.valid(height,rate,nominal))break;
+                                if(action==0)changeQuality(height,rate,nominal);
+                                else if(action==3)focus(.5f,.5f);
+                                else if(action>=4)light(action==4);
+                                else portrait=action==2;
+                            }
+                        }catch(IOException ignored){}
+                        if(!closed)fail("PC disconnected. Tap Start to reconnect.");
+                    },"AlphaCam stop monitor").start();
+                    int sequence=0;
+                    while(!closed){
+                        if(media!=0){
+                            byte[] sound=media==2?audio.poll(200,TimeUnit.MILLISECONDS):audio.poll();
+                            if(sound!=null){
+                                out.writeByte(1);out.write(sound);out.flush();
+                                lastAudio=lastWrite=SystemClock.elapsedRealtime();
+                                if(media==2)status="Mic live   •   48 kHz   •   Opus 320 kbps\n"+voice.source;
+                            }
+                            if(media==2)continue;
+                        }
+                        Packet pkt=pending.poll(media==1?5:300,TimeUnit.MILLISECONDS);
+                        if(pkt==null)continue;
+                        try{
+                            out.writeByte(0);out.writeLong(gen);out.writeInt(sequence++);out.writeLong(pkt.pts);
+                            out.writeByte(pkt.key?1:0);out.writeInt(pkt.size);out.writeInt(pkt.height);out.writeInt(pkt.mbps);out.writeInt(pkt.target);out.writeByte(pkt.turns);out.writeByte(pkt.nominal);out.writeByte((pkt.turns%2==1?1:0)|(highSpeed?2:0)|(af?4:0)|(hasLight?8:0)|(lit?16:0));out.write(pkt.data,0,pkt.size);out.flush();
+                            lastVideo=lastWrite=SystemClock.elapsedRealtime();
+                        }finally{free.offer(pkt.data);}
+                    }
+                }catch(SecurityException e){fail("Pairing declined. Forget on both devices and scan again.");}
+                 catch(javax.net.ssl.SSLException e){fail("Unable to verify PC. Check the pairing and date.");}
+                 catch(Exception e){fail("Link unavailable. Check the cable or private WiFi and restart.");}
+            },"AlphaCam transport").start();
+        }
+        void watchdog(){
+            if(closed)return;
+            if(Build.VERSION.SDK_INT>=29 && getSystemService(PowerManager.class).getCurrentThermalStatus()>=PowerManager.THERMAL_STATUS_CRITICAL){
+                fail("Phone too hot. Let it cool before restarting.");return;
+            }
+            if(media!=0 && SystemClock.elapsedRealtime()-lastAudio>4500){fail("Microphone stalled. Check input and restart.");return;}
+            if(media!=2 && SystemClock.elapsedRealtime()-lastVideo>4500){fail("Video stalled. Try 720p or reconnect.");return;}
+            main.postDelayed(this::watchdog,1000);
+        }
+        void close(){
+            closed=true;ready=false;
+            Voice mic=voice;if(mic!=null)mic.shutdown();audio.clear();
+            new Thread(()->{try{if(inbound!=null)inbound.close();if(discovery!=null)discovery.close();if(socket!=null)socket.close();}catch(Exception ignored){}},"AlphaCam disconnect").start();
+            handler.post(()->{
+                releaseEncoder();
+                if(cam!=null)cam.close();
+                if(preview!=null)preview.release();
+                pending.clear();free.clear();thread.quitSafely();
+            });
+        }
+        void releaseEncoder(){
+            ready=false;revision++;focusRun++;lightChange++;focusBuilder=null;af=false;hasLight=false;lit=false;
+            if(session!=null){try{session.stopRepeating();}catch(Exception ignored){}session.close();session=null;}
+            if(codec!=null){try{codec.stop();}catch(Exception ignored){}codec.release();codec=null;}
+            if(input!=null){input.release();input=null;}
+            pending.clear();free.clear();config=new byte[0];needIDR=true;
+            firstPts=-1;frameCount=0;dropped=0;
+            fps=0;tick=0;sentBytes=0;
+        }
+        void changeQuality(int height,int mbps,int nominal){
+            if(!Quality.valid(height,mbps,nominal)||closed||!ready)return;
+            handler.post(()->{
+                if(closed||current!=this||!ready)return;
+                int previous=requested;
+                if(height==h && targetFps==nominal){
+                    requested=mbps;
+                    if(!adjustRate()){requested=previous;message("Encoder rejected bitrate");return;}
+                    Quality.save(Capture.this,usb,h,requested,targetFps);
+                    return;
+                }
+                var map=props.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+                if(map==null||!Arrays.asList(map.getOutputSizes(MediaCodec.class)).contains(new Size(height*16/9,height))){
+                    message("Resolution unavailable on this camera");return;
+                }
+                lastHeight=h;lastRate=previous;lastFps=targetFps;notice="";
+                rebuild(height,mbps,nominal);
+            });
+        }
+        void message(String text){
+            main.post(()->{if(current==this)android.widget.Toast.makeText(Capture.this,text,android.widget.Toast.LENGTH_LONG).show();});
+        }
+        void rebuild(int height,int mbps,int nominal){
+            if(closed)return;
+            status="Switching to "+height+"p";
+            lastVideo=lastWrite=SystemClock.elapsedRealtime();
+            releaseEncoder();h=height;w=height*16/9;requested=mbps;targetFps=nominal;
+            if(screen!=null&&!screen.isReleased())screen.setDefaultBufferSize(w,h);
+            try{openEncoder();configure(preview!=null&&preview.isValid());}
+            catch(Exception e){recoverMode();}
+        }
+        void recoverMode(){
+            if(closed)return;
+            if(lastHeight!=0){
+                int saved=lastHeight;lastHeight=0;
+                message("Mode unavailable. Restoring "+saved+"p");
+                rebuild(saved,lastRate,lastFps);
+            }else if(targetFps==60){
+                notice="  •  60 unavailable";
+                message("60 FPS unavailable on this lens. Using 30 FPS.");
+                rebuild(h,requested,30);
+            }else fail("Camera mode unavailable. Select 720p and Auto.");
+        }
+        boolean adjustRate(){
+            int rate=bitrate();
+            if(rate==applied)return true;
+            Bundle bps=new Bundle();bps.putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE,rate);
+            try{codec.setParameters(bps);applied=rate;return true;}
+            catch(Exception e){return false;}
+        }
+        boolean has(int[] options,int value){
+            return options!=null && Arrays.stream(options).anyMatch(x->x==value);
+        }
+        void selectFrameRate(){
+            highSpeed=false;sensorFps=targetFps;
+            if(targetFps!=60)return;
+            var normal=props.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
+            if(normal!=null && Arrays.stream(normal).anyMatch(r->r.getLower()==60 && r.getUpper()==60))return;
+            var map=props.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+            Size size=new Size(w,h);
+            if(Build.VERSION.SDK_INT>=29 && map!=null && Arrays.asList(map.getHighSpeedVideoSizes()).contains(size)
+                && Arrays.stream(map.getHighSpeedVideoFpsRangesFor(size)).anyMatch(r->r.getLower()==120&&r.getUpper()==120)){
+                highSpeed=true;sensorFps=120;
+            }else{
+                targetFps=sensorFps=30;
+                notice="  •  60 unavailable";
+                message("No fixed high speed capture on this lens. Using 30 FPS.");
+            }
+        }
+        void openEncoder() throws Exception{
+                selectFrameRate();
+                MediaFormat f=MediaFormat.createVideoFormat("video/avc",w,h);
+                f.setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+                
+                f.setInteger(MediaFormat.KEY_FRAME_RATE,targetFps);
+                f.setInteger(MediaFormat.KEY_PRIORITY,0);
+                if(Build.VERSION.SDK_INT>=29 && highSpeed)f.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER,60f);
+                f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1);
+                if(Build.VERSION.SDK_INT>=29)f.setInteger(MediaFormat.KEY_MAX_B_FRAMES,0);
+                f.setInteger(MediaFormat.KEY_COLOR_STANDARD,MediaFormat.COLOR_STANDARD_BT709);
+                f.setInteger(MediaFormat.KEY_COLOR_RANGE,MediaFormat.COLOR_RANGE_LIMITED);
+                f.setInteger(MediaFormat.KEY_COLOR_TRANSFER,MediaFormat.COLOR_TRANSFER_SDR_VIDEO);
+                for(MediaCodecInfo ci:new MediaCodecList(MediaCodecList.REGULAR_CODECS).getCodecInfos()){
+                    if(!ci.isEncoder()||(Build.VERSION.SDK_INT>=29 && !ci.isHardwareAccelerated() && h>720)||!Arrays.asList(ci.getSupportedTypes()).contains("video/avc"))continue;
+                    var cap=ci.getCapabilitiesForType("video/avc");
+                    if(!cap.getVideoCapabilities().areSizeAndRateSupported(w,h,targetFps))continue;
+                    if(Arrays.stream(cap.colorFormats).noneMatch(x->x==MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface))continue;
+                    limits=cap.getVideoCapabilities().getBitrateRange();
+                    if(Build.VERSION.SDK_INT>=29 && Arrays.stream(cap.profileLevels).anyMatch(p->p.profile==MediaCodecInfo.CodecProfileLevel.AVCProfileHigh))
+                        f.setInteger(MediaFormat.KEY_PROFILE,MediaCodecInfo.CodecProfileLevel.AVCProfileHigh);
+                    if(cap.getEncoderCapabilities().isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR))
+                        f.setInteger(MediaFormat.KEY_BITRATE_MODE,MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_CBR);
+                    else if(cap.getEncoderCapabilities().isBitrateModeSupported(MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR))
+                        f.setInteger(MediaFormat.KEY_BITRATE_MODE,MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR);
+                    codec=MediaCodec.createByCodecName(ci.getName());break;
+                }
+                if(codec==null)throw new IOException("No AVC mode");
+                applied=bitrate();f.setInteger(MediaFormat.KEY_BIT_RATE,applied);
+                for(int i=0;i<8;i++)free.offer(new byte[524288]);
+                codec.setCallback(new Encoder(),handler);
+                try{codec.configure(f,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE);}
+                catch(IllegalArgumentException|MediaCodec.CodecException error){
+                    codec.reset();codec.setCallback(new Encoder(),handler);
+                    if(Build.VERSION.SDK_INT>=29){
+                        f.removeKey(MediaFormat.KEY_PROFILE);f.removeKey(MediaFormat.KEY_BITRATE_MODE);
+                    }else{
+                        f=MediaFormat.createVideoFormat("video/avc",w,h);
+                        f.setInteger(MediaFormat.KEY_COLOR_FORMAT,MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
+                        f.setInteger(MediaFormat.KEY_FRAME_RATE,targetFps);
+                        f.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL,1);
+                        f.setInteger(MediaFormat.KEY_BIT_RATE,applied);
+                    }
+                    codec.configure(f,null,null,MediaCodec.CONFIGURE_FLAG_ENCODE);
+                }
+                input=codec.createInputSurface();codec.start();
+        }
+        void prepare(){
+            if(closed)return;
+            try{
+                CameraManager cm=getSystemService(CameraManager.class);
+                int facing=selfie?CameraCharacteristics.LENS_FACING_FRONT:CameraCharacteristics.LENS_FACING_BACK;
+                double best=-1;
+                for(String id:cm.getCameraIdList()){
+                    CameraCharacteristics c=cm.getCameraCharacteristics(id);
+                    if(!Objects.equals(c.get(CameraCharacteristics.LENS_FACING),facing))continue;
+                    var map=c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+                    if(map==null)continue;
+                    Size[] outputs=map.getOutputSizes(MediaCodec.class);
+                    if(outputs==null || !Arrays.asList(outputs).contains(new Size(w,h)))continue;
+                    var area=c.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE);
+                    var mm=c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
+                    double score=area==null?1:area.getWidth()*area.getHeight();
+                    if(!selfie && mm!=null && mm.length>0 && area!=null){
+                        double equivalent=36.0*mm[0]/area.getWidth();
+                        if(equivalent>=20&&equivalent<=35)score+=100;
+                    }
+                    if(score>best){best=score;camera=id;props=c;}
+                }
+                if(camera==null && h==1080){
+                    h=720;w=1280;targetFps=30;requested=0;
+                    message("Using 720p at 30 FPS on this camera");
+                    prepare();return;
+                }
+                if(camera==null){fail("HD video unavailable. Try the other lens.");return;}
+                try{openEncoder();}
+                catch(Exception e){
+                    if(targetFps!=60){
+                        if(h==720)throw e;
+                        releaseEncoder();h=720;w=1280;requested=0;camera=null;
+                        message("Using 720p on this encoder");prepare();return;
+                    }
+                    releaseEncoder();targetFps=30;notice="  •  60 unavailable";openEncoder();
+                }
+                if(screen!=null && !screen.isReleased()){
+                    var sizes=props.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP).getOutputSizes(SurfaceTexture.class);
+                    Size chosen=Arrays.asList(sizes).contains(new Size(w,h))?new Size(w,h):null;
+                    if(chosen!=null){
+                        previewWidth=chosen.getWidth();previewHeight=chosen.getHeight();
+                        screen.setDefaultBufferSize(previewWidth,previewHeight);preview=new Surface(screen);
+                    }
+                }
+                if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){fail("Camera permission required");return;}
+                cm.openCamera(camera,new CameraDevice.StateCallback(){
+                    public void onOpened(CameraDevice c){if(closed){c.close();return;}cam=c;configure(preview!=null);}
+                    public void onDisconnected(CameraDevice c){c.close();fail("Camera unavailable. Tap Start to retry.");}
+                    public void onError(CameraDevice c,int error){c.close();fail("Camera busy or disabled. Close other camera apps.");}
+                },handler);
+            }catch(Exception e){fail("Cannot open this camera mode. Try 720p.");}
+        }
+        void configure(boolean withPreview){
+            if(closed)return;
+            try{
+                final int version=revision;
+                List<Surface> targets=new ArrayList<>();targets.add(input);
+                if(withPreview)targets.add(preview);
+                CaptureRequest.Builder req=cam.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
+                int[] rotateModes=Build.VERSION.SDK_INT>=31?props.get(CameraCharacteristics.SCALER_AVAILABLE_ROTATE_AND_CROP_MODES):null;
+                if(Build.VERSION.SDK_INT>=31 && rotateModes!=null && Arrays.stream(rotateModes).anyMatch(m->m==CaptureRequest.SCALER_ROTATE_AND_CROP_NONE))
+                    req.set(CaptureRequest.SCALER_ROTATE_AND_CROP,CaptureRequest.SCALER_ROTATE_AND_CROP_NONE);
+                for(Surface s:targets)req.addTarget(s);
+                var ranges=props.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
+                boolean continuous=has(props.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES),CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO);
+                if(continuous)req.set(CaptureRequest.CONTROL_AF_MODE,CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO);
+                if(highSpeed)req.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,new Range<>(sensorFps,sensorFps));
+                else {
+                    if(ranges!=null)Arrays.stream(ranges).filter(r->r.getUpper()==targetFps).max(Comparator.comparingInt(r->r.getLower()))
+                        .ifPresent(r->req.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,r));
+
+                    if(has(props.get(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES),CaptureRequest.EDGE_MODE_HIGH_QUALITY))
+                        req.set(CaptureRequest.EDGE_MODE,CaptureRequest.EDGE_MODE_HIGH_QUALITY);
+                    if(has(props.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES),CaptureRequest.NOISE_REDUCTION_MODE_FAST))
+                        req.set(CaptureRequest.NOISE_REDUCTION_MODE,CaptureRequest.NOISE_REDUCTION_MODE_FAST);
+                    if(has(props.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_ANTIBANDING_MODES),CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_50HZ))
+                        req.set(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE,CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_50HZ);
+                    if(has(props.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES),CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF))
+                        req.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF);
+                }
+                var cb=new CameraCaptureSession.StateCallback(){
+                    public void onConfigured(CameraCaptureSession s){
+                        if(closed||version!=revision){s.close();return;}session=s;
+                        try{
+                            if(s instanceof CameraConstrainedHighSpeedCaptureSession fast)
+                                fast.setRepeatingBurst(fast.createHighSpeedRequestList(req.build()),null,handler);
+                            else {
+                                s.setRepeatingRequest(req.build(),null,handler);
+                                focusBuilder=req;
+                                af=continuous && has(props.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES),CaptureRequest.CONTROL_AF_MODE_AUTO);
+                            }
+                            focusBuilder=req;
+                            hasLight=Boolean.TRUE.equals(props.get(CameraCharacteristics.FLASH_INFO_AVAILABLE));
+                            Log.i("AlphaPerf","Session "+w+"x"+h+" sensor target "+sensorFps+" output target "+targetFps);
+                        }
+                        catch(Exception e){recoverMode();}
+                    }
+                    public void onConfigureFailed(CameraCaptureSession s){
+                        s.close();if(closed||version!=revision)return;if(withPreview)configure(false);else recoverMode();
+                    }
+                };
+                if(highSpeed)cam.createConstrainedHighSpeedCaptureSession(targets,cb,handler);
+                else cam.createCaptureSession(targets,cb,handler);
+            }catch(Exception e){Log.w("AlphaPerf","Session rejected "+e.getClass().getSimpleName());if(withPreview)configure(false);else recoverMode();}
+        }
+        void repeat(CaptureRequest.Builder req,CameraCaptureSession.CaptureCallback cb)throws CameraAccessException{
+            if(session instanceof CameraConstrainedHighSpeedCaptureSession fast)
+                fast.setRepeatingBurst(fast.createHighSpeedRequestList(req.build()),cb,handler);
+            else session.setRepeatingRequest(req.build(),cb,handler);
+        }
+        void light(boolean on){
+            handler.post(()->{
+                if(closed || !ready || !hasLight || focusBuilder==null || session==null || on==lit)return;
+                try{
+                    final long change=++lightChange;
+                    focusBuilder.set(CaptureRequest.CONTROL_AE_MODE,CaptureRequest.CONTROL_AE_MODE_ON);
+                    focusBuilder.set(CaptureRequest.FLASH_MODE,on?CaptureRequest.FLASH_MODE_TORCH:CaptureRequest.FLASH_MODE_OFF);
+                    repeat(focusBuilder,on?new CameraCaptureSession.CaptureCallback(){
+                        int remaining=12;
+                        @Override public void onCaptureCompleted(CameraCaptureSession s,CaptureRequest r,TotalCaptureResult result){
+                            if(s!=session || !lit || change!=lightChange || --remaining!=0)return;
+                            Integer actual=result.get(CaptureResult.FLASH_MODE);
+                            if(actual!=null && actual!=CaptureResult.FLASH_MODE_TORCH){
+                                light(false);message("Flash unavailable in this mode. Try 30 FPS.");
+                            }else try{repeat(focusBuilder,null);}catch(Exception ignored){}
+                        }
+                    }:null);
+                    lit=on;
+                }catch(Exception error){
+                    try{
+                        focusBuilder.set(CaptureRequest.FLASH_MODE,CaptureRequest.FLASH_MODE_OFF);
+                        repeat(focusBuilder,null);lit=false;
+                        message("Flash unavailable in this mode. Try 30 FPS.");
+                    }catch(Exception cannotTurnOff){fail("Stopped video to switch off the flash");}
+                }
+            });
+        }
+        void focus(float u,float v){
+            handler.post(()->{
+                if(closed||!ready)return;
+                if(!af || highSpeed || focusBuilder==null){message(highSpeed?"Camera managed focus at high speed. Use 30 FPS for tap focus.":"Focus unavailable on this lens");return;}
+                long token=++focusRun;
+                try{
+                    CaptureRequest.Builder req=focusBuilder;
+                    req.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_CANCEL);
+                    session.capture(req.build(),null,handler);
+                    android.graphics.Rect a=props.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
+                    Integer n=props.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
+                    if(a!=null && n!=null && n>0){
+                        float x=u,y=v;
+                        switch(rotation()){
+                            case 1:x=v;y=1-u;break;
+                            case 2:x=1-u;y=1-v;break;
+                            case 3:x=1-v;y=u;break;
+                        }
+                        int side=Math.max(2,a.width()/10);
+                        int crop=Math.min(a.height(),a.width()*9/16);
+                        int left=a.left+Math.round(x*(a.width()-side));
+                        int top=a.top+(a.height()-crop)/2+Math.round(y*(crop-side));
+                        req.set(CaptureRequest.CONTROL_AF_REGIONS,new android.hardware.camera2.params.MeteringRectangle[]{
+                            new android.hardware.camera2.params.MeteringRectangle(left,top,side,side,900)});
+                    }
+                    req.set(CaptureRequest.CONTROL_AF_MODE,CaptureRequest.CONTROL_AF_MODE_AUTO);
+                    req.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_START);
+                    session.capture(req.build(),null,handler);
+                    req.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
+                    session.setRepeatingRequest(req.build(),null,handler);
+                    message("Focusing. Continuous AF resumes in 3 seconds.");
+                }catch(Exception error){message("Focus request unavailable");}
+                handler.postDelayed(()->{
+                    if(closed||token!=focusRun||focusBuilder==null)return;
+                    try{
+                        focusBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_CANCEL);
+                        session.capture(focusBuilder.build(),null,handler);
+                        focusBuilder.set(CaptureRequest.CONTROL_AF_REGIONS,null);
+                        focusBuilder.set(CaptureRequest.CONTROL_AF_MODE,CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO);
+                        focusBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
+                        session.setRepeatingRequest(focusBuilder.build(),null,handler);
+                    }catch(Exception e){message("Restart video to reset focus");}
+                },3000);
+            });
+        }
+        void keyframe(){
+            needIDR=true;
+            Bundle params=new Bundle();params.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME,0);
+            codec.setParameters(params);
+        }
+        final class Encoder extends MediaCodec.Callback {
+            public void onInputBufferAvailable(MediaCodec c,int idx){}
+            public void onError(MediaCodec c,MediaCodec.CodecException e){if(c==codec&&!closed)recoverMode();}
+            public void onOutputFormatChanged(MediaCodec c,MediaFormat format){
+                if(closed||c!=codec)return;
+                try{
+                    ByteArrayOutputStream bytes=new ByteArrayOutputStream();
+                    for(String k:new String[]{"csd-0","csd-1"}){
+                        ByteBuffer b=format.getByteBuffer(k);
+                        if(b!=null){byte[] a=new byte[b.remaining()];b.get(a);bytes.write(a);}
+                    }
+                    config=bytes.toByteArray();needIDR=true;
+                }catch(Exception e){fail("Unsupported AVC format");}
+            }
+            public void onOutputBufferAvailable(MediaCodec c,int i,MediaCodec.BufferInfo info){
+                if(closed||c!=codec)return;
+                try{
+                    if(info.size==0 || (info.flags&MediaCodec.BUFFER_FLAG_CODEC_CONFIG)!=0)return;
+                    boolean key=(info.flags&MediaCodec.BUFFER_FLAG_KEY_FRAME)!=0;
+                    if(needIDR&&!key)return;
+                    if(info.presentationTimeUs<=prev){keyframe();return;}
+                    byte[] slot=free.poll();
+                    if(slot==null){
+                        dropped++;cooldown=SystemClock.elapsedRealtime()+8000;Packet p;while((p=pending.poll())!=null)free.offer(p.data);
+                        keyframe();return;
+                    }
+                    int head=key?config.length:0;
+                    if(info.size>3145728-head){fail("Video packet too large. Try 720p.");return;}
+                    if(info.size>slot.length-head)slot=new byte[head+info.size];
+                    if(key)System.arraycopy(config,0,slot,0,head);
+                    ByteBuffer b=c.getOutputBuffer(i);b.position(info.offset);b.limit(info.offset+info.size);
+                    b.get(slot,head,info.size);
+                    prev=info.presentationTimeUs;needIDR=false;
+                    if(!ready){
+                        Quality.save(Capture.this,usb,h,requested,targetFps);
+                        lastHeight=0;ready=true;
+                    }
+                    pending.add(new Packet(slot,head+info.size,key,prev,h,requested,applied,rotation(),targetFps));
+                    if(firstPts<0)firstPts=prev;
+                    frameCount++;
+                    sentBytes+=head+info.size;
+                    long now=SystemClock.elapsedRealtime();fps++;
+                    if(tick==0)tick=now;
+                    if(now-tick>=1000){
+                        if(!adjustRate())warning="   •   Rate change failed";
+                        double measured=sentBytes*8.0/(now-tick)/1000;
+                        status=String.format(Locale.US,"%s   •   %dp   •   %.1f FPS%n%.1f Mbps   /   %.1f target%s",
+                            usb?"USB":"WiFi",h,StreamPolicy.tenths(fps,now-tick)/10.0,measured,applied/1e6,warning);
+                        status+=notice+(media==1?"   •   Mic live":"");
+                        double rate=(frameCount-1)*1e6/Math.max(1L,prev-firstPts);
+                        Log.i("AlphaPerf",String.format(Locale.US,"Encoded %.2f fps, %.2f Mbps, queue resets %d",rate,measured,dropped));
+                        fps=0;tick=now;sentBytes=0;
+                    }
+                }catch(Exception e){fail("Encoder interrupted. Restart capture.");}
+                finally{try{c.releaseOutputBuffer(i,false);}catch(Exception ignored){}}
+            }
+        }
+    }
+}
+
