@@ -26,6 +26,9 @@ class Home : ScannerActivity() {
     private lateinit var landscape: Button
     private var vertical = false
     private lateinit var video: TextureView
+    private lateinit var audioPanel: LinearLayout
+    private lateinit var meterText: TextView
+    private lateinit var meter: ProgressBar
     private lateinit var info: TextView
     private lateinit var detail: TextView
     private lateinit var address: TextView
@@ -73,7 +76,11 @@ class Home : ScannerActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         window.statusBarColor=dark;window.navigationBarColor=dark
-        if(Capture.current==null && !Capture.paused && savedInstanceState==null)Capture.mode=0
+        if(Capture.current==null && !Capture.paused){
+            val prefs=getSharedPreferences("video",0)
+            Capture.mode=prefs.getInt("sendMode",0).coerceIn(0,2)
+            Capture.boost=prefs.getBoolean("voiceBoost",true)
+        }
         if(Capture.peer==null) Capture.peer=Pairing.load(this)
         if(Capture.current==null && getSharedPreferences("video",0).getBoolean("preferWifi",true))Capture.peer?.ip="LAN"
         lan=Capture.peer?.ip?.let{it!="127.0.0.1"}?:true
@@ -99,6 +106,20 @@ class Home : ScannerActivity() {
             }
         }.apply{isClickable=true;contentDescription="Camera preview. Tap to focus in normal video."}
         stage.addView(video)
+        audioPanel=LinearLayout(this).apply{
+            orientation=LinearLayout.VERTICAL;gravity=Gravity.CENTER
+            setBackgroundColor(dark);setPadding(px(24),px(8),px(24),px(8))
+            visibility=View.GONE
+        }
+        audioPanel.addView(TextView(this).apply{text="Phone microphone";textSize=23f;setTextColor(teal)})
+        meter=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{
+            max=72;progressTintList=android.content.res.ColorStateList.valueOf(teal)
+            contentDescription="Microphone peak level"
+        }
+        audioPanel.addView(meter,LinearLayout.LayoutParams(-1,px(42)))
+        meterText=TextView(this).apply{textSize=15f;gravity=Gravity.CENTER;setTextColor(Color.WHITE)}
+        audioPanel.addView(meterText)
+        stage.addView(audioPanel,FrameLayout.LayoutParams(-1,-1))
         stage.addOnLayoutChangeListener{_,l,t,r,b,_,_,_,_->
             sizePreview(r-l,b-t)
         }
@@ -137,12 +158,12 @@ class Home : ScannerActivity() {
         landscape=action("Landscape"){selectOrientation(false)}
         portrait=action("Portrait"){selectOrientation(true)}
         row(landscape,portrait)
-        row(mode,rate)
         qr=action("Scan PC QR"){if(scanner!=null)halt(false) else request(2)}
         pair=action("Manual pairing"){manual()}
         settingsButton=action("Settings"){settings()}
         flash=action("Flash off"){Capture.current?.let{it.light(!it.lit)}}
         row(settingsButton,flash)
+        row(mode,rate)
         dim=action("Dim screen"){brightness(!dimmed)}
         row(lens,dim)
         row(qr,pair)
@@ -227,7 +248,9 @@ class Home : ScannerActivity() {
         send.check(300+Capture.mode)
         box.addView(send)
         textLine(if(active!=null)"Stop streaming to change the microphone. "+(active.voice?.source?:"")
-            else "The mic starts only when you press Start. Video only is the default on a fresh launch.")
+            else "Your choice is saved. The mic only starts when you tap Start mic or Start with mic.")
+        val boost=CheckBox(this).apply{text="Voice boost on phone (up to 24 dB)";isChecked=Capture.boost;minHeight=px(48)}
+        box.addView(boost)
         textLine("48 kHz mono   /   Opus 320 kbps\nRequests a 24 bit stereo input. Uses the format available on this phone. Noise reduction is on Windows.")
         textLine("Focus and detail",true)
         textLine(if(active?.highSpeed==true)"High speed capture • Camera managed focus" else if(active?.af==true)"Continuous video focus • Tap the preview to focus" else "Use 30 FPS for tap focus on supported lenses. High speed video needs more light.")
@@ -241,7 +264,8 @@ class Home : ScannerActivity() {
         AlertDialog.Builder(this).setTitle("Settings").setView(ScrollView(this).apply{addView(box)})
             .setNegativeButton("Cancel",null).setPositiveButton("Save"){_,_->
                 if(active==null && Capture.current==null)Capture.mode=send.checkedRadioButtonId-300
-                prefs.edit().putBoolean("preferWifi",prefer.isChecked).putBoolean("dimStart",dimStart.isChecked).apply()
+                Capture.boost=boost.isChecked
+                prefs.edit().putInt("sendMode",Capture.mode).putBoolean("voiceBoost",Capture.boost).putBoolean("preferWifi",prefer.isChecked).putBoolean("dimStart",dimStart.isChecked).apply()
                 if(Capture.current!=null)brightness(dimStart.isChecked)
             }.show()
     }
@@ -337,7 +361,17 @@ class Home : ScannerActivity() {
                 phoneIp=Pairing.wifi();nextLookup=SystemClock.elapsedRealtime()+4000
             }
             address.text=if(!lan)"USB   /   Data cable" else if(phoneIp.isEmpty())"Connect phone to WiFi" else "Phone IP   /   "+phoneIp
-            info.showText(Capture.status)
+            val voice=Capture.current?.voice
+            val db=voice?.meter?.peakDb?:-96
+            val level=if(db<=-96)"Silent" else "$db dBFS"
+            audioPanel.visibility=if(Capture.mode==2 && !scanning)View.VISIBLE else View.GONE
+            if(audioPanel.visibility==View.VISIBLE){
+                meter.progress=(db+72).coerceIn(0,72)
+                val gain=if(Capture.boost)"Voice boost on" else "Voice boost off"
+                meterText.showText(if(voice==null)"Mic off   •   $gain\nChoose CABLE Output in your call"
+                    else "$level   •   $gain\n${voice.source}\nChoose CABLE Output in your call")
+            }
+            info.showText(Capture.status+if(voice!=null && Capture.mode==1)"   •   $level" else "")
             settingsButton.showText(when(Capture.mode){1->"Settings • Mic on";2->"Settings • Mic only";else->"Settings"})
             settingsButton.isEnabled=!scanning
             val light=Capture.current
@@ -403,7 +437,7 @@ class Home : ScannerActivity() {
                 }catch(e:Exception){Capture.status="Check the fingerprint"}
             }.show()
     }
-    override fun onResume(){super.onResume();onScreen=true;orientPreview(video.width,video.height)}
-    override fun onPause(){onScreen=false;ui.removeCallbacks(restart);if(scanner!=null){releaseScanner();Capture.status="Scan cancelled"};super.onPause()}
+    override fun onResume(){super.onResume();onScreen=true;Capture.visible=true;orientPreview(video.width,video.height)}
+    override fun onPause(){onScreen=false;Capture.visible=false;Capture.current?.let{if(it.closed || (it.retry && !it.sentVideo))it.finishFromScreen(false)};ui.removeCallbacks(restart);if(scanner!=null){releaseScanner();Capture.status="Scan cancelled"};super.onPause()}
     override fun onDestroy(){ui.removeCallbacksAndMessages(null);releaseScanner();super.onDestroy()}
 }

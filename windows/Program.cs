@@ -281,16 +281,17 @@ sealed partial class Studio:Form {
         stage.Visible=b==null;
     }
     void UpdateImage(){
-        tick.Interval=rx?.IsLive==true && WindowState!=FormWindowState.Minimized && limit!=0 ? (limit>=60?15:30):220;
+        tick.Interval=rx?.Media==2?200:rx?.IsLive==true && WindowState!=FormWindowState.Minimized && limit!=0 ? (limit>=60?15:30):220;
         if(rx==null)return;
         UpdateQuality();
         bool live=rx.IsLive;
         orientationButton.Enabled=live && rx.Extended && rx.Current!=null;
-        flashButton.Enabled=orientationButton.Enabled && rx.TorchControl && (rx.Flags&8)!=0;
-        string light=(rx.Flags&16)!=0?"Flash on":(live && rx.TorchControl && !flashButton.Enabled?"No flash":"Flash off");
+        bool videoFresh=rx.Connected && Environment.TickCount64-Interlocked.Read(ref rx.LastFrame)<750 && rx.Media!=2;
+        flashButton.Enabled=videoFresh && orientationButton.Enabled && rx.TorchControl && (rx.Flags&8)!=0;
+        string light=!videoFresh?"Flash":(rx.Flags&16)!=0?"Flash on":(rx.TorchControl && (rx.Flags&8)==0?"No flash":"Flash off");
         if(flashButton.Text!=light){
-            flashButton.Text=light;flashButton.BackColor=(rx.Flags&16)!=0?Teal:Card;
-            flashButton.ForeColor=(rx.Flags&16)!=0?Bg:Ink;
+            flashButton.Text=light;flashButton.BackColor=light=="Flash on"?Teal:Card;
+            flashButton.ForeColor=light=="Flash on"?Bg:Ink;
         }
         focusButton.Enabled=orientationButton.Enabled && (rx.Flags&4)!=0 && (rx.Flags&2)==0;
         string turn=orientationButton.Enabled?((rx.Flags&1)==0?"To portrait":"To landscape"):"Orientation";
@@ -309,7 +310,8 @@ sealed partial class Studio:Form {
         if(tray.Text!=trayMessage)tray.Text=trayMessage;
         var b=Interlocked.Exchange(ref next,null);
         if(Environment.TickCount64-Interlocked.Read(ref lastImage)>400){
-            b?.Dispose();if(view.Image!=null)SetImage(null);stage.Text=live?(rx.Media==2?"Microphone live":"Preview off"):"Waiting for phone";
+            b?.Dispose();if(view.Image!=null)SetImage(null);stage.Text=!live?"Waiting for phone":rx.Media!=2?"Preview off":mute?"Microphone muted":
+                $"Phone microphone   •   {rx.Sound?.LevelText}\n{(rx.Sound?.Route=="AlphaCam Mic and CABLE Output"?"Select CABLE Output in your call":rx.Sound?.Route)}";
         }else if(b!=null)SetImage(b);
     }
     void Stop(){

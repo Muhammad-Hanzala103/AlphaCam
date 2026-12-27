@@ -30,7 +30,7 @@ No development SDK is required to use WiFi. Available frame rates, lens controls
 | --- | --- |
 | Video quality | Select 720p or 1080p at 30 or 60 FPS. Select Auto or a target of 2 to 40 Mbps. Apply on either device. The phone reports its accepted target and actual throughput. |
 | Orientation | Switch between portrait and landscape on either device. Match the physical phone position and receiving app format. |
-| Flash | Start video on a camera with a light. Tap **Flash off** to turn it on. Tap **Flash on** to switch it off. Both screens show the state. Stopping video or rebuilding the camera resets it. Try 30 FPS if the camera rejects torch mode at high speed. |
+| Flash | Start video on a camera with a light. Tap **Flash off** to turn it on. Tap **Flash on** to switch it off. Both screens show the state. Stopping video or rebuilding the camera resets it. When fresh frames stop arriving, Windows shows **Flash** without an on or off state. Try 30 FPS if the camera rejects torch mode at high speed. |
 | Focus | At 30 FPS, tap the preview or choose Refocus on a compatible lens. High speed capture uses camera managed focus. |
 | Performance | Windows Settings can reduce or disable local preview work. Minimizing also skips preview conversion. The camera feed keeps its own frame rate. |
 
@@ -38,12 +38,13 @@ Use bright light for 60 FPS. Some devices expose fixed high speed modes only. Th
 
 ## Microphone
 
-Stop the stream. On the phone open **Settings**, choose video only, video and microphone, or microphone only, then save. Grant microphone permission only if you want to transmit sound. Audio uses mono Opus at 48 kHz with an 800 byte packet budget every 20 ms. The app requests unprocessed stereo where available and mixes to mono. Android chooses the actual hardware route.
+Stop the stream. On the phone open **Settings**, choose video only, video and microphone, or microphone only, then save. The phone remembers your choice. Tap **Start mic** or **Start with mic** to begin. Grant microphone permission only if you want to transmit sound. Voice boost applies up to 24 dB of gain on the phone before encoding. Turn it off for original levels. Microphone only mode shows the peak level on both screens. Audio uses mono Opus at 48 kHz with an 800 byte packet budget every 20 ms. The app requests unprocessed stereo where available and mixes to mono. Android chooses the actual hardware route.
 
-Select **AlphaCam Mic** in a compatible DirectShow app. For a system microphone, install [VB Audio Cable](https://vb-audio.com/Cable/) separately and follow its installation instructions. In AlphaCam on Windows, open Settings, Microphone and enable cable routing. In the call select **CABLE Output** as the microphone. Keep your headphones as the speaker device. Optional PC processing reduces rumble and noise during pauses. PC mute silences output. Stop on the phone to end capture.
+Select **AlphaCam Mic** in a compatible DirectShow app. For a system microphone, install [VB Audio Cable](https://vb-audio.com/Cable/) separately and follow its installation instructions. In AlphaCam on Windows, open Settings, Microphone and enable cable routing. In the call select **CABLE Output** as the microphone. Keep your headphones as the speaker device. If Windows hides the cable, open Sound Control Panel and show disabled devices. Enable **CABLE Input** in Playback and **CABLE Output** in Recording, then click **Check cable again**. The receiver does not play a copy of your voice through speakers. Optional PC processing reduces rumble and noise during pauses. PC mute silences output. Stop on the phone to end capture.
 
 ## Connection help
 
+* For a stalled WiFi video stream, AlphaCam turns the light off and can retry a previously trusted connection twice while the phone app is visible. Pause or Stop cancels recovery. Sessions using the microphone require a manual restart. If stalls persist, try a less congested WiFi channel or USB.
 * If automatic discovery fails, choose Change connection and enter the phone WiFi address shown in AlphaCam. Check guest isolation, VPN routing and the selected PC adapter.
 * For USB, install [Platform Tools](https://developer.android.com/tools/releases/platform-tools) and make adb available on PATH. Connect only to a trusted computer. Select USB on both devices and start the receiver before starting the phone. This mode uses an ADB tunnel.
 * If a client cannot see the camera, close it, run Install.cmd and reopen the client. Try a matching landscape format and 720p at 30 FPS.

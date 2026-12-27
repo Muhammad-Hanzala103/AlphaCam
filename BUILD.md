@@ -26,6 +26,8 @@ Stop the receiver and close camera and audio clients before running these comman
 ```powershell
 .\scripts\Register.ps1
 .\scripts\test.ps1
+javac -d .work/gain android/app/src/main/java/app/alphacam/mobile/VoiceGain.java tests/VoiceGainCheck.java
+java -cp .work/gain app.alphacam.mobile.VoiceGainCheck
 dotnet tests/bin/Release/net10.0-windows/Checks.dll .work/fast.h264 1920 60 combined tls12
 ```
 

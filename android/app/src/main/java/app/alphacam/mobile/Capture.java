@@ -24,7 +24,25 @@ public class Capture extends Service {
     static volatile Pairing peer;
     static volatile SurfaceTexture texture;
     static volatile boolean front,portrait;
-    static volatile boolean paused;
+    static volatile boolean paused,visible;
+    private android.net.wifi.WifiManager.WifiLock radio;
+    private int retries;
+
+    private void keepWifiResponsive(){
+        if(radio!=null || Build.VERSION.SDK_INT<29)return;
+        try{
+            android.net.wifi.WifiManager manager=getApplicationContext().getSystemService(android.net.wifi.WifiManager.class);
+            radio=manager.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY,"AlphaCam:stream");
+            radio.acquire();
+        }catch(RuntimeException unavailable){radio=null;}
+    }
+    private void releaseWifi(){
+        if(radio!=null){
+            try{if(radio.isHeld())radio.release();}catch(RuntimeException ignored){}
+            radio=null;
+        }
+    }
+    static volatile boolean boost=true;
     static volatile int mode; // Zero for video, one for video and mic, two for mic only.
     static volatile int previewWidth=640,previewHeight=360;
     static final String STOP="app.alphacam.STOP";
@@ -47,24 +65,28 @@ public class Capture extends Service {
                 if(mode!=0)types|=ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
                 startForeground(41,n,types);
             }else startForeground(41,n);
-            paused=false;current=new Link(peer,front,texture);current.begin();
+            paused=false;retries=0;current=new Link(peer,front,texture);
+            if(!current.usb)keepWifiResponsive();
+            current.begin();
         }catch(Exception e){end(false,"Open AlphaCam and allow the camera");}
         return START_NOT_STICKY;
     }
     void end(boolean pause,String state){
         Link old=current;current=null;paused=pause;status=state;
         if(old!=null)old.close();
-        stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
+        releaseWifi();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
     }
     public void onDestroy(){
         Link old=current;current=null;if(old!=null){old.close();status="Stopped";}
-        super.onDestroy();
+        releaseWifi();super.onDestroy();
     }
     final class Link {
         final Pairing pair;
         final int media=mode;
         volatile Voice voice;
         volatile long lastVideo,lastAudio;
+        volatile boolean sentVideo;
+        final boolean retry=retries>0;
         final ArrayBlockingQueue<byte[]> audio=new ArrayBlockingQueue<>(5);
         CaptureRequest.Builder focusBuilder;
         volatile boolean highSpeed;
@@ -160,7 +182,7 @@ public class Capture extends Service {
             thread.start();handler=new Handler(thread.getLooper());
         }
         void finishFromScreen(boolean pause){if(current==this)end(pause,pause?"Paused":"Stopped");}
-        void fail(String msg){main.post(()->{if(current==this)end(false,msg);});}
+        void fail(String msg){main.post(()->{if(current==this && !closed)end(false,msg);});}
         void begin(){
             status="Connecting to PC";
             new Thread(()->{
@@ -172,6 +194,7 @@ public class Capture extends Service {
                     if(pair.mode==2)status="Match on PC   "+pair.check();
                     gen=pair.authenticate(s,Capture.this);
                     if(closed){s.close();return;}
+                    if(retry && (!visible || screen!=texture)){fail("Stopped");return;}
                     status="Opening "+(selfie?"front":"rear")+" camera";
                     DataOutputStream out=new DataOutputStream(new BufferedOutputStream(s.getOutputStream(),65536));
                     out.writeInt(w);out.writeInt(h);out.writeByte(media);out.flush();
@@ -212,7 +235,7 @@ public class Capture extends Service {
                             if(sound!=null){
                                 out.writeByte(1);out.write(sound);out.flush();
                                 lastAudio=lastWrite=SystemClock.elapsedRealtime();
-                                if(media==2)status="Mic live   •   48 kHz   •   Opus 320 kbps\n"+voice.source;
+                                if(media==2)status="Mic live   •   48 kHz   •   Opus 320 kbps";
                             }
                             if(media==2)continue;
                         }
@@ -221,7 +244,7 @@ public class Capture extends Service {
                         try{
                             out.writeByte(0);out.writeLong(gen);out.writeInt(sequence++);out.writeLong(pkt.pts);
                             out.writeByte(pkt.key?1:0);out.writeInt(pkt.size);out.writeInt(pkt.height);out.writeInt(pkt.mbps);out.writeInt(pkt.target);out.writeByte(pkt.turns);out.writeByte(pkt.nominal);out.writeByte((pkt.turns%2==1?1:0)|(highSpeed?2:0)|(af?4:0)|(hasLight?8:0)|(lit?16:0));out.write(pkt.data,0,pkt.size);out.flush();
-                            lastVideo=lastWrite=SystemClock.elapsedRealtime();
+                            lastVideo=lastWrite=SystemClock.elapsedRealtime();sentVideo=true;
                         }finally{free.offer(pkt.data);}
                     }
                 }catch(SecurityException e){fail("Pairing declined. Forget on both devices and scan again.");}
@@ -235,10 +258,32 @@ public class Capture extends Service {
                 fail("Phone too hot. Let it cool before restarting.");return;
             }
             if(media!=0 && SystemClock.elapsedRealtime()-lastAudio>4500){fail("Microphone stalled. Check input and restart.");return;}
-            if(media!=2 && SystemClock.elapsedRealtime()-lastVideo>4500){fail("Video stalled. Try 720p or reconnect.");return;}
+            long silence=SystemClock.elapsedRealtime()-lastVideo;
+            if(lit && silence>1000)light(false);
+            if(media!=2 && silence>4500){
+                // A blocked WiFi writer can leave a usable encoder producing frames.
+                // Retry only a previously authenticated, visible, video only stream.
+                if(!usb && media==0 && sentVideo && pair.mode==0 && visible && screen!=null
+                    && texture==screen && peer==pair && current==this && retries<2){
+                    retries++;close();
+                    status="WiFi stalled. Reconnecting to paired PC…";
+                    main.postDelayed(()->{
+                        if(current!=this)return; // Stop, Pause and surface loss cancel the retry.
+                        if(!visible || texture!=screen || peer!=pair || mode!=0){
+                            end(false,"Stopped");return;
+                        }
+                        try{
+                            current=new Link(pair,selfie,screen);
+                            current.begin();
+                        }catch(RuntimeException e){end(false,"Tap Start to reconnect");}
+                    },1000);
+                }else fail("Video stalled. Try 720p or reconnect.");
+                return;
+            }
             main.postDelayed(this::watchdog,1000);
         }
         void close(){
+            if(closed)return;
             closed=true;ready=false;
             Voice mic=voice;if(mic!=null)mic.shutdown();audio.clear();
             new Thread(()->{try{if(inbound!=null)inbound.close();if(discovery!=null)discovery.close();if(socket!=null)socket.close();}catch(Exception ignored){}},"AlphaCam disconnect").start();

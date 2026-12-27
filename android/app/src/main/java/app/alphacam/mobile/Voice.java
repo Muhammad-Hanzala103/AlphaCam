@@ -13,6 +13,7 @@ final class Voice extends Thread {
     private static native void close(long ptr);
     private final Consumer<byte[]> send;
     private final Consumer<String> error;
+    final VoiceGain meter=new VoiceGain();
     volatile String source="Starting microphone";
     volatile boolean stopped;
     private final AudioManager manager;
@@ -27,6 +28,7 @@ final class Voice extends Thread {
         super("AlphaCam microphone");this.manager=manager;this.send=send;this.error=error;
     }
     private AudioRecord choose(){
+        for(int inputSource:new int[]{MediaRecorder.AudioSource.UNPROCESSED,MediaRecorder.AudioSource.MIC}){
         for(int channels:new int[]{AudioFormat.CHANNEL_IN_STEREO,AudioFormat.CHANNEL_IN_MONO}){
         for(int encoding:android.os.Build.VERSION.SDK_INT>=31?
             new int[]{AudioFormat.ENCODING_PCM_24BIT_PACKED,AudioFormat.ENCODING_PCM_FLOAT,AudioFormat.ENCODING_PCM_16BIT}:
@@ -35,7 +37,7 @@ final class Voice extends Thread {
             AudioRecord rec=null;
             try{
                 AudioFormat format=new AudioFormat.Builder().setEncoding(encoding).setSampleRate(48000).setChannelMask(channels).build();
-                rec=new AudioRecord.Builder().setAudioSource(MediaRecorder.AudioSource.UNPROCESSED)
+                rec=new AudioRecord.Builder().setAudioSource(inputSource)
                     .setAudioFormat(format).setBufferSizeInBytes(38400).build();
                 for(AudioDeviceInfo input:manager.getDevices(AudioManager.GET_DEVICES_INPUTS))
                     if(input.getType()==AudioDeviceInfo.TYPE_BUILTIN_MIC){rec.setPreferredDevice(input);break;}
@@ -49,6 +51,7 @@ final class Voice extends Thread {
                 throw denied;
             }catch(IllegalArgumentException|UnsupportedOperationException|IllegalStateException ignored){}
             synchronized(this){active=null;if(rec!=null)rec.release();}
+        }
         }
         }
         throw new IllegalStateException("No working input");
@@ -82,6 +85,7 @@ final class Voice extends Thread {
                     pcm[pos++]=Math.max(-1f,Math.min(1f,value/channels));
                 }
                 if(pos==960){
+                    meter.process(pcm,Capture.boost);
                     byte[] packet=new byte[800];
                     if(encode(encoder,pcm,packet)!=800)throw new IllegalStateException();
                     if(!stopped)send.accept(packet);

@@ -17,6 +17,17 @@ internal sealed class PhoneAudio : IDisposable {
         }
         return -1;
     }
+    public static bool CallMicPresent(){
+        try{
+            for(int i=0;i<WaveInEvent.DeviceCount;i++)
+                if(WaveInEvent.GetCapabilities(i).ProductName.StartsWith("CABLE Output (VB-Audio",StringComparison.OrdinalIgnoreCase))return true;
+        }catch(NAudio.MmException){}
+        return false;
+    }
+    long retryAt;
+    public volatile int PeakDb=-96;
+    int peak,blocks;
+    public string LevelText=>PeakDb<=-96?"Silent":$"{PeakDb} dBFS";
     readonly MemoryMappedFile file;
     readonly MemoryMappedViewAccessor view;
     readonly float[] pcm=new float[960];
@@ -46,9 +57,11 @@ internal sealed class PhoneAudio : IDisposable {
         bridge=enabled;
         cable?.Dispose();cable=null;output=null;Route="AlphaCam Mic";
         if(!enabled)return;
+        retryAt=Environment.TickCount64+4000;
         try{
             int device=Cable();
             if(device<0){Route="Cable unavailable • AlphaCam Mic only";return;}
+            if(!CallMicPresent()){Route="Enable CABLE Output in Windows Sound";return;}
             output=new BufferedWaveProvider(new WaveFormat(48000,24,1)){
                 BufferDuration=TimeSpan.FromMilliseconds(160),DiscardOnBufferOverflow=true,ReadFully=true
             };
@@ -61,14 +74,15 @@ internal sealed class PhoneAudio : IDisposable {
     bool closed;
     public void Silence(){
         if(closed)return;
-        Clear();Level=0;
+        Clear();Level=0;PeakDb=-96;blocks=peak=0;
         if(bridge)ChangeRoute(false);
     }
     public void Push(byte[] packet,bool reduce,bool route,bool mute){
         if(closed)return;
         if(packet.Length!=800 || opus_decode_float(decoder,packet,800,pcm,960,0)!=960)
             throw new InvalidDataException("Invalid Opus packet");
-        if(bridge!=(route&&!mute))ChangeRoute(route&&!mute);
+        if(bridge!=(route&&!mute) || (bridge && Environment.TickCount64>=retryAt && cable?.PlaybackState!=PlaybackState.Playing))
+            ChangeRoute(route&&!mute);
         // A rumble filter and soft gate reduce steady noise in pauses.
         float power=0;
         for(int i=0;i<960;i++){
@@ -84,9 +98,14 @@ internal sealed class PhoneAudio : IDisposable {
         for(int i=0;i<960;i++){
             gain+=(target-gain)*step;
             int v=mute?0:(int)Math.Clamp(pcm[i]*gain*8388608f,-8388608f,8388607f);
+            peak=Math.Max(peak,Math.Abs(v));
             bytes[i*3]=(byte)v;bytes[i*3+1]=(byte)(v>>8);bytes[i*3+2]=(byte)(v>>16);
         }
-        Level=mute?0:Math.Clamp((int)(100+40*Math.Log10(Math.Max(0.0032,rms*gain))),0,100);
+        if(++blocks==10 || mute){
+            PeakDb=Math.Max(-96,(int)Math.Round(20*Math.Log10(Math.Max(1,peak)/8388608.0)));
+            Level=Math.Clamp((PeakDb+72)*100/72,0,100);
+            blocks=peak=0;
+        }
         sequence++;
         view.WriteArray(64+(sequence%8)*2880,bytes,0,2880);
         view.Write(8,Environment.TickCount);

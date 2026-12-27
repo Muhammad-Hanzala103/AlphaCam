@@ -77,10 +77,19 @@ sealed partial class Studio {
         var quiet=Toggle(audio,"Mute microphone output on this PC",mute);
         var suppress=Toggle(audio,"Reduce rumble and noise during pauses",reduce);
         var route=Toggle(audio,"Send to VB Audio virtual cable for calls",bridge);
-        Note(audio,PhoneAudio.Cable()>=0?"Choose CABLE Output in your calling app.":"No virtual cable detected. The direct mic remains available. Reopen Settings after installing VB Audio Cable.");
+        var cableHelp=Note(audio,"");
+        void RefreshCable(){
+            cableHelp.Text=PhoneAudio.Cable()>=0 && PhoneAudio.CallMicPresent()
+                ?"Cable ready. Select CABLE Output as the microphone in your call. Keep your usual speakers."
+                :"Check Windows Sound. Under Playback enable CABLE Input. Under Recording enable CABLE Output. Right click the list to show disabled devices. If both are missing, install VB Audio Cable.";
+        }
+        RefreshCable();
+        var checkCable=ActionButton("Check cable again");
+        checkCable.Dock=DockStyle.None;checkCable.Size=new Size(225,38);
+        checkCable.Click+=(_,_)=>RefreshCable();audio.Controls.Add(checkCable);
         var meter=Note(audio,"No audio received");
         using var refreshSound=new System.Windows.Forms.Timer{Interval=250};
-        refreshSound.Tick+=(_,_)=>meter.Text=rx?.Sound is PhoneAudio mic ? $"{mic.Route}   •   Level {mic.Level}%":"No audio received";
+        refreshSound.Tick+=(_,_)=>meter.Text=rx?.Sound is PhoneAudio mic ? $"{mic.Route}   •   {mic.LevelText}":"No audio received";
         refreshSound.Start();
         var buttons=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1};
         buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));buttons.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,50));
