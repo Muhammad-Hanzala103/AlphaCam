@@ -37,7 +37,9 @@ internal sealed class PhoneAudio : IDisposable {
     BufferedWaveProvider? output;
     bool bridge;
     int sequence;
-    float prev,filtered,gain=1,noise=.003f;
+    [DllImport("AlphaCore",CallingConvention=CallingConvention.Cdecl)]
+    static extern int ac_audio([In,Out]float[] state,[In]float[] pcm,[Out]byte[] packed,int reduce,int mute);
+    readonly float[] dsp=[0,0,1,.003f];
     public volatile int Level;
     public volatile string Route="AlphaCam Mic";
     public PhoneAudio(){
@@ -83,24 +85,9 @@ internal sealed class PhoneAudio : IDisposable {
             throw new InvalidDataException("Invalid Opus packet");
         if(bridge!=(route&&!mute) || (bridge && Environment.TickCount64>=retryAt && cable?.PlaybackState!=PlaybackState.Playing))
             ChangeRoute(route&&!mute);
-        // A rumble filter and soft gate reduce steady noise in pauses.
-        float power=0;
-        for(int i=0;i<960;i++){
-            float x=pcm[i];
-            filtered=.988f*(filtered+x-prev);prev=x;
-            if(reduce)pcm[i]=filtered;
-            power+=pcm[i]*pcm[i];
-        }
-        float rms=MathF.Sqrt(power/960);
-        noise=Math.Clamp(noise+(rms-noise)*(rms<noise?.15f:.001f),.0004f,.012f);
-        float target=reduce?Math.Clamp((rms/noise-1.2f)*.75f,.07f,1f):1f;
-        float step=target>gain?.014f:.00032f;
-        for(int i=0;i<960;i++){
-            gain+=(target-gain)*step;
-            int v=mute?0:(int)Math.Clamp(pcm[i]*gain*8388608f,-8388608f,8388607f);
-            peak=Math.Max(peak,Math.Abs(v));
-            bytes[i*3]=(byte)v;bytes[i*3+1]=(byte)(v>>8);bytes[i*3+2]=(byte)(v>>16);
-        }
+        int value=ac_audio(dsp,pcm,bytes,reduce?1:0,mute?1:0);
+        if(value<0)throw new InvalidDataException("Microphone processing failed");
+        peak=Math.Max(peak,value);
         if(++blocks==10 || mute){
             PeakDb=Math.Max(-96,(int)Math.Round(20*Math.Log10(Math.Max(1,peak)/8388608.0)));
             Level=Math.Clamp((PeakDb+72)*100/72,0,100);

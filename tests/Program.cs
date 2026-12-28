@@ -11,6 +11,10 @@ using System.Security.Cryptography.X509Certificates;
 
 static void Check(bool b,string name){if(!b)throw new Exception(name);Console.WriteLine("PASS "+name);}
 static void Reject(Action action,string name){try{action();}catch(InvalidDataException){Check(true,name);return;}throw new Exception(name);}
+if(args.Length==1 && args[0]=="core"){
+    CoreChecks.Run(Check);
+    return;
+}
 var rotationHeader=new byte[38];
 rotationHeader[37]=4;
 Reject(()=>Wire.Rotation(rotationHeader),"reject invalid orientation");

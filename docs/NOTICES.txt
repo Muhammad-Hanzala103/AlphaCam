@@ -1,4 +1,6 @@
-AlphaCam 0.7.0
+AlphaCam 0.8.0
+
+Figtree by the Figtree Project Authors and Fraunces by the Fraunces Project Authors are bundled as static font instances under the SIL Open Font License 1.1. See latin-font-license.txt and heading-font-license.txt in the Windows package or the fonts directory of the Android assets.
 
 Opus 1.5.2 is included on Android and Windows. See Opus.txt for copyright and license terms.
 VB Audio Cable is separate software and is not distributed with AlphaCam.

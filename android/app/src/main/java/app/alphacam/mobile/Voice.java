@@ -14,6 +14,8 @@ final class Voice extends Thread {
     private final Consumer<byte[]> send;
     private final Consumer<String> error;
     final VoiceGain meter=new VoiceGain();
+    private final java.util.concurrent.ArrayBlockingQueue<byte[]> pool=new java.util.concurrent.ArrayBlockingQueue<>(8);
+    void recycle(byte[] packet){if(packet!=null)pool.offer(packet);}
     volatile String source="Starting microphone";
     volatile boolean stopped;
     private final AudioManager manager;
@@ -69,6 +71,7 @@ final class Voice extends Thread {
             ByteBuffer raw=ByteBuffer.allocateDirect(count).order(ByteOrder.LITTLE_ENDIAN);
             float[] pcm=new float[960];
             source=(bytes==3?"24 bit":bytes==4?"Float":"16 bit")+"  /  "+(channels==2?"Stereo to mono":"Mono");
+            for(int i=0;i<8;i++)pool.offer(new byte[800]);
             int pos=0;
             while(!stopped){
                 raw.clear();
@@ -86,7 +89,8 @@ final class Voice extends Thread {
                 }
                 if(pos==960){
                     meter.process(pcm,Capture.boost);
-                    byte[] packet=new byte[800];
+                    byte[] packet=pool.poll();
+                    if(packet==null){pos=0;continue;}
                     if(encode(encoder,pcm,packet)!=800)throw new IllegalStateException();
                     if(!stopped)send.accept(packet);
                     pos=0;

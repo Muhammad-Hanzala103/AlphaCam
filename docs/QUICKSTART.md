@@ -1,23 +1,23 @@
-# AlphaCam 0.7.0
+# AlphaCam 0.8.0
 
 ## Daily use
 
-With both apps updated and paired, launch AlphaCam on the PC and tap Start on your phone. Windows automatically waits for the phone on your local network. To connect without opening the desktop app by hand, turn on Open in the tray when I sign in in Windows Settings under Connection. This starts only the receiver. The phone always controls capture. To change to USB, choose Change connection in Windows and select the phone.
+With both apps updated and paired, launch AlphaCam on the PC and tap Start on your phone. Windows automatically waits for the phone on your local network. To connect without opening the desktop app by hand, turn on Open in the tray when I sign in in AlphaCam Settings under General. This starts only the receiver. The phone always controls capture. To change to USB, open Settings, choose Connection and then Change connection on Windows and select the phone.
 
 ## First connection
 
 1. Extract AlphaCamWindows.zip to a permanent folder on Windows 10 22H2 or Windows 11 x64. Run Install.cmd once, then restart any open video clients. Launch AlphaCam.exe for subsequent sessions. Keep the app folder together.
-2. Install the signed AlphaCam.apk on a compatible Android device running Android 8.0 or later. Choose Landscape for a horizontal mount with the USB socket to the right, or Portrait for a vertical mount with the socket at the bottom.
+2. Install the signed AlphaCam.apk on a compatible Android device running Android 8.0 or later. Open Settings. Choose Landscape for a horizontal mount with the USB socket to the right, or Portrait for a vertical mount with the socket at the bottom.
 3. For USB use a data cable. On a phone you own, enable Developer Options by tapping the OS version repeatedly in About phone. In Additional settings open Developer options and enable USB debugging. Accept the trust prompt only for your own computer. Windows needs Google Platform Tools on PATH or in the Android SDK. Refresh the receiver and choose USB. If multiple phones are listed, choose the correct one. USB uses a private ADB tunnel, not native UVC.
-4. For WiFi, put both devices on the same local network. Connect the PC by Ethernet and choose its Ethernet adapter in AlphaCam. Tap WiFi on the phone. Enter the phone IP displayed on that screen in the Windows phone IP field, or leave it empty for automatic discovery. Windows connects to the phone. No inbound PC firewall rule is needed. If the phone IP changes, refresh it here. Check guest isolation and VPN routing if discovery fails.
-5. Press Start receiver. On an unpaired phone, choose Scan PC QR, allow Camera access, scan within three minutes, then tap Start. For manual pairing, choose the same connection type on both devices and use Manual pairing. Enter the PC fingerprint on the phone and confirm only matching codes. Keep the invitation private. Allow notifications to make Stop available in the notification area.
-6. For subsequent sessions start the PC receiver, then tap Start on the phone. To change connections, stop both ends, choose USB or Ethernet on Windows, choose USB or WiFi on the phone, and start both ends. The pairing stays the same.
+4. For WiFi, put both devices on the same local network. Connect the PC by Ethernet and choose its Ethernet adapter in AlphaCam. Tap WiFi in phone Settings. Enter the phone IP displayed on that screen in the Windows phone IP field, or leave it empty for automatic discovery. Windows connects to the phone. No inbound PC firewall rule is needed. If the phone IP changes, refresh it here. Check guest isolation and VPN routing if discovery fails.
+5. Close Settings and press Start receiver. On an unpaired phone, choose Scan PC QR, allow Camera access, scan within three minutes, then tap Start. For manual pairing, choose the same connection type on both devices and use Manual pairing. Enter the PC fingerprint on the phone and confirm only matching codes. Keep the invitation private. Allow notifications to make Stop available in the notification area.
+6. For subsequent sessions start the PC receiver, then tap Start on the phone. To change connections, stop both ends, choose USB or Ethernet in Windows receiver Settings, choose USB or WiFi on the phone, and start both ends. The pairing stays the same.
 
 ## Flash and camera orientation
 
-During capture on a supported lens, tap Flash off to turn on the continuous light. Tap Flash on to turn it off. The phone and PC share this state. Switch to 30 FPS if the high speed camera mode rejects the light. The flash resets when the camera is stopped or reconfigured.
+During capture on a supported lens, open Settings and tap Flash off to turn on the continuous light. Tap Flash on to turn it off. The phone and PC share this state. Switch to 30 FPS if the high speed camera mode rejects the light. The flash resets when the camera is stopped or reconfigured.
 
-On the phone, tap Portrait or Landscape directly below Start and Stop. The teal button shows the selected mode. Turn the phone to match. You can change orientation before or during capture. The phone saves your choice. Scroll the controls for additional options.
+On the phone, open Settings and tap Portrait or Landscape in Camera. The teal button shows the selected mode. Turn the phone to match. You can change orientation before or during capture. The phone saves your choice. Scroll the controls for additional options.
 
 Portrait offers 720 × 1280 or 1080 × 1920. Landscape offers 1280 × 720 or 1920 × 1080. In OBS, use a matching capture resolution and canvas for a full vertical or horizontal picture. Existing clients keep their selected output size. A widescreen client may show side bars when receiving a portrait picture. Restart a client if the new vertical sizes are missing.
 
@@ -25,21 +25,21 @@ Use the matching Windows receiver with this phone update. The Windows receiver a
 
 ## Resolution and bitrate
 
-Tap the current resolution or Bitrate on the phone. Select 720p or 1080p and 30 or 60 FPS. Keep Auto bitrate on or turn it off and drag the slider to select 2 to 40 Mbps. Press Apply. Choices are saved on the phone separately for USB and WiFi. Each resolution also remembers its last bitrate choice.
+Open Settings on the phone and tap the current resolution or Bitrate. Select 720p or 1080p and 30 or 60 FPS. Keep Auto bitrate on or turn it off and drag the slider to select 2 to 40 Mbps. Press Apply. Choices are saved on the phone separately for USB and WiFi. Each resolution also remembers its last bitrate choice.
 
-During a live stream, use the Windows Resolution and Bitrate menus below the preview, then press Apply. The phone confirms its settings. A resolution change briefly pauses the video while the camera reconfigures. The virtual camera output keeps the format chosen by the receiving app.
+During a live stream, use the Resolution and Bitrate menus under Settings, Camera on Windows, then press Apply. The phone confirms its settings. A resolution change briefly pauses the video while the camera reconfigures. The virtual camera output keeps the format chosen by the receiving app.
 
 At 1080p and 60 FPS, Auto targets 24 Mbps over WiFi and 28 Mbps over USB. At 1080p and 30 FPS the target is 16 Mbps. At 720p targets are 12 and 8 Mbps respectively. Heat and codec limits may reduce a requested rate. Auto also backs off on a slow link. Actual video throughput varies with content and packet timing.
 
 Use bright light for 60 FPS. On supported Xiaomi cameras the phone uses high speed capture and lets the camera handle focus. At 30 FPS tap the preview or choose Refocus in Windows on autofocus lenses. Continuous autofocus resumes after three seconds. Choose To portrait or To landscape in Windows to change the phone as well. Turn the physical phone to match.
 
-Under Windows Settings, Video sets only the local preview rate. Choose 15 FPS or Off to save processing power. Minimize to skip the preview. The camera output continues at the requested stream rate when possible.
+In the Windows receiver, Settings and General control the local preview rate. Choose 15 FPS or Off to save processing power. Minimize to skip the preview. The camera output continues at the requested stream rate when possible.
 
 ## Phone microphone
 
 Stop streaming before changing media. On the phone open Settings and choose Video only, Video and microphone, or Microphone only. Save, then tap Start mic or Start with mic and allow microphone access if requested. The app remembers the selected mode. Voice boost on the phone raises quiet input by up to 24 dB before encoding. Turn it off for original levels. In microphone only mode, watch the peak level on both screens while you speak. Audio uses Opus at 48 kHz with a 320 kbps mono packet budget. The app prefers the built in stereo input and mixes to mono. Actual channel routing and precision depend on Android. The live Settings panel reports the available input. No audio is stored.
 
-In a DirectShow client choose AlphaCam Mic. It offers mono PCM at 48 kHz, with a 16 bit default for compatibility and 24 bit where the client can negotiate it. For calling apps install VB Audio Cable from its publisher, enable Send to VB Audio virtual cable in Windows AlphaCam Settings and select CABLE Output as the microphone in the call. Leave speakers on your headphones. If the cable is installed but missing, open Windows Sound and show disabled devices in both lists. Enable CABLE Input under Playback and CABLE Output under Recording. Click Check cable again in AlphaCam. No sound plays through the speakers automatically. The PC audio panel has a mute switch, a level indicator and optional rumble filtering and noise reduction during pauses. Muting on Windows silences outputs. Stop on the phone to end capture.
+In a DirectShow client choose AlphaCam Mic. It offers mono PCM at 48 kHz, with a 16 bit default for compatibility and 24 bit where the client can negotiate it. For calling apps install VB Audio Cable from its publisher, turn on Use CABLE Output for calling apps under Settings, Microphone in the Windows receiver and select CABLE Output as the microphone in the call. Leave speakers on your headphones. If the cable is installed but missing, open Windows Sound and show disabled devices in both lists. Enable CABLE Input under Playback and CABLE Output under Recording. For installed but disabled devices, the Enable call devices button attempts this repair. Save settings after enabling both devices. CABLE Input is a virtual destination used by the cable. Never select it as the speaker in a call. No sound plays through the speakers automatically. The PC audio panel has a mute switch, a level indicator and optional rumble filtering and noise reduction during pauses. Muting on Windows silences outputs. Stop on the phone to end capture.
 
 ## Choose a camera
 
@@ -53,5 +53,4 @@ Move a sheet of paper in front of the lens and check the direct view. Confirm te
 
 ## Privacy and removal
 
-Video only is the first launch default. Stop ends camera and microphone capture. Turn off launch at sign in before removal. Closing the desktop window stops its receiver. Use Forget phone on the PC and Forget PC on the phone to reset pairing. To remove the app, close camera clients and AlphaCam, run Uninstall.cmd, uninstall the Android app, and remove the extracted folder. Local identity files and cached camera DLLs remain under %LOCALAPPDATA%\AlphaCam until you remove that folder. Revoke USB debugging trust on the phone if desired.
-
+Video only is the first launch default. Stop ends camera and microphone capture. Turn off launch at sign in before removal. Closing the desktop window stops its receiver. Use Forget phone on the PC and Forget PC on the phone to reset pairing. To remove the app, close camera clients and AlphaCam, run Uninstall.cmd, uninstall the Android app, and remove the extracted folder. Local identity files, preferences.sqlite3 and cached camera DLLs remain under %LOCALAPPDATA%\AlphaCam until you remove that folder. Revoke USB debugging trust on the phone if desired.

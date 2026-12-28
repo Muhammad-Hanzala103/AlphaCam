@@ -3,7 +3,9 @@ Set-Location (Split-Path $PSScriptRoot)
 New-Item -ItemType Directory -Path .work -Force | Out-Null
 dotnet build tests -c Release --nologo
 if($LASTEXITCODE){throw 'Test build failed'}
-Copy-Item dist/Windows/AlphaDecode.dll,dist/Windows/AlphaOpus.dll tests/bin/Release/net10.0-windows/
+Copy-Item dist/Windows/AlphaCore.dll,dist/Windows/AlphaDecode.dll,dist/Windows/AlphaOpus.dll tests/bin/Release/net10.0-windows/
+dotnet tests/bin/Release/net10.0-windows/Checks.dll core
+if($LASTEXITCODE){throw 'Rust core checks failed'}
 dotnet tests/bin/Release/net10.0-windows/Checks.dll sound
 if($LASTEXITCODE){throw 'Audio test failed'}
 ffmpeg -loglevel error -y -f lavfi -i "testsrc2=size=1280x720:rate=30" -frames:v 1 -c:v libx264 -threads 2 -preset ultrafast -tune zerolatency -x264-params 'aud=1' -f h264 .work/other.h264

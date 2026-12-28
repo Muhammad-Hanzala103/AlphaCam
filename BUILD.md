@@ -7,7 +7,7 @@ The public downloads contain the runtime files. This guide is for contributors b
 * .NET 10 SDK and Desktop Runtime. See global.json for the SDK feature band.
 * Java 21, Android SDK platform 37, build tools 36.0.0 and platform tools. Set JAVA_HOME and ANDROID_HOME. Gradle uses the checked in wrapper. Android Studio can open the android directory.
 * LLVM MinGW UCRT x64 with clang 23 and LLD. The build was tested with the 20261215 package. Set LLVM_MINGW to its extracted directory. The scripts also recognize .work/llvm-mingw-20261215-ucrt-x86_64.
-* Rust 1.91.1 for the Windows MSVC host, with the Android targets below.
+* Rust 1.91.1 for the x64 Windows MSVC host with the Android targets below. The Windows Rust library uses rustc, rust lld and the LLVM MinGW import library tool. Windows supplies winsqlite3.dll.
 * FFmpeg with DirectShow and libx264 for integration tests. It is not required at runtime.
 
 Tool sources include [Android Studio](https://developer.android.com/studio), [Microsoft .NET](https://dotnet.microsoft.com/download/dotnet/10.0), [LLVM MinGW](https://github.com/mstorsjo/llvm-mingw/releases), [rustup](https://rustup.rs) and [FFmpeg](https://ffmpeg.org/download.html).
@@ -17,7 +17,7 @@ rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-and
 .\scripts\build.ps1
 ```
 
-The build downloads digest checked Opus 1.5.2 source and NDK headers packaged by Termux. It compiles the mobile JNI libraries for all four targets, the Windows Opus library, the native decoder and DirectShow devices, the receiver and a debug APK. NuGet and Gradle resolve managed dependencies. Intermediate tools and archives stay in .work. The Android Gradle build alone does not compile the native libraries.
+The scripts/backend.ps1 step builds AlphaCore.dll for Windows audio processing, local SQLite preferences and preview scheduling. The build downloads digest checked Opus 1.5.2 source and NDK headers packaged by Termux. It compiles the mobile JNI libraries for all four targets, the Windows Opus library, the native decoder and DirectShow devices, the receiver and a debug APK. NuGet and Gradle resolve managed dependencies. Intermediate tools and archives stay in .work. The Android Gradle build alone does not compile the native libraries.
 
 ## Test
 
@@ -31,7 +31,7 @@ java -cp .work/gain app.alphacam.mobile.VoiceGainCheck
 dotnet tests/bin/Release/net10.0-windows/Checks.dll .work/fast.h264 1920 60 combined tls12
 ```
 
-Tests cover authentication, frame validation, orientation, flash commands and state feedback, bitrate updates, format switching, DirectShow delivery, disconnect behavior and generated mono Opus. The combined test interleaves audio and AVC from a simulated phone. It cannot verify a physical camera light. The optional command below requires a separately installed VB Audio virtual cable.
+Tests cover the Rust settings database, PCM conversion and mute, preview throttling, authentication, frame validation, orientation, flash commands and state feedback, bitrate updates, format switching, DirectShow delivery, disconnect behavior and generated mono Opus. The combined test interleaves audio and AVC from a simulated phone. It cannot verify a physical camera light. The optional command below requires a separately installed VB Audio virtual cable.
 
 ```powershell
 dotnet tests/bin/Release/net10.0-windows/Checks.dll sound cable
@@ -41,7 +41,7 @@ During a consented live video session, scripts/cadence.ps1 compares frame counts
 
 ## Release packages
 
-Start with a successful native build. Publish a Windows receiver with its own runtime, then prepare the ZIP. The release script checks its file list and includes the relevant license notices.
+Start with a successful native build. Include the two OFL licenses in both packages. The Figtree regular and bold and Fraunces semibold static instances are bundled in android/app/src/main/assets/fonts and embedded by the Windows project. Publish a Windows receiver with its own runtime, then prepare the ZIP. The release script checks its file list and includes the relevant license notices.
 
 ```powershell
 dotnet publish windows -c Release -r win-x64 --self-contained true -o .work/public/AlphaCam -p:DebugType=None -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true

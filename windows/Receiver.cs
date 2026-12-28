@@ -40,6 +40,8 @@ internal class Identity : IDisposable {
 }
 
 internal sealed class Receiver : IDisposable {
+    [System.Runtime.InteropServices.DllImport("AlphaCore", CallingConvention=System.Runtime.InteropServices.CallingConvention.Cdecl)]
+    internal static extern int ac_preview_limit(int requested,int nominal,int frames,long elapsedMs);
     public const int Port=37921;
     readonly Identity id;
     readonly FrameStore store;
@@ -237,6 +239,7 @@ internal sealed class Receiver : IDisposable {
         byte[] buf=Media==2?[]:new byte[Wire.Max],header=new byte[Extended?40:fast?39:orientation?38:controls?37:25];
         int seq=0,count=0,decoded=0;
         long bytes=0,last=-1,draw=0;
+        int adaptiveLimit=60;
         var time=Stopwatch.StartNew();
         while(!stopped){
             if(Extended){
@@ -305,7 +308,7 @@ internal sealed class Receiver : IDisposable {
                     decoded++;
                 }
                 long now=Stopwatch.GetTimestamp();
-                int previewRate=PreviewLimit;
+                int previewRate=Math.Min(PreviewLimit,adaptiveLimit);
                 if(PreviewEnabled && previewRate>0 && (draw==0 || Stopwatch.GetElapsedTime(draw,now).TotalMilliseconds>=870.0/previewRate)){
                     draw=now;
                     var img=Decoder.Preview(frame.Buffer,frame.Width,frame.Height,Interlocked.Exchange(ref spare,null));
@@ -313,6 +316,7 @@ internal sealed class Receiver : IDisposable {
                 }
             }
             if(time.ElapsedMilliseconds>=1000){
+                adaptiveLimit=ac_preview_limit(60,currentFps,decoded,time.ElapsedMilliseconds);
                 double t=time.Elapsed.TotalSeconds;
                 report($"{(active.Hardware?"GPU":"CPU")}   •   {h}p   •   {(turns%2==1?"Portrait":"Landscape")}   •   {decoded/t:F1} / {currentFps} FPS   •   {bytes*8/t/1e6:F1} Mbps");
                 if(decoded==0 && seq>60)throw new InvalidDataException("No decoded frames. Restart at 720p.");

@@ -204,7 +204,7 @@ public class Capture extends Service {
                     if(media!=0){
                         try{
                             voice=new Voice(getSystemService(AudioManager.class),data->{
-                                if(!audio.offer(data)){audio.poll();audio.offer(data);}
+                                if(!audio.offer(data)){voice.recycle(audio.poll());if(!audio.offer(data))voice.recycle(data);}
                             },this::fail);
                             if(closed)return;
                             voice.start();
@@ -233,7 +233,8 @@ public class Capture extends Service {
                         if(media!=0){
                             byte[] sound=media==2?audio.poll(200,TimeUnit.MILLISECONDS):audio.poll();
                             if(sound!=null){
-                                out.writeByte(1);out.write(sound);out.flush();
+                                try{out.writeByte(1);out.write(sound);out.flush();}
+                                finally{voice.recycle(sound);}
                                 lastAudio=lastWrite=SystemClock.elapsedRealtime();
                                 if(media==2)status="Mic live   •   48 kHz   •   Opus 320 kbps";
                             }

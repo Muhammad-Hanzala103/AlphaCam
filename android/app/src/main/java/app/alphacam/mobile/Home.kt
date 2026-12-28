@@ -53,6 +53,26 @@ class Home : ScannerActivity() {
     private var phoneIp = ""
     private var nextLookup = 0L
     private val restart = Runnable { if(onScreen && Capture.current == null && scanner == null) request(1) }
+    private val heading by lazy { Typeface.createFromAsset(assets,"fonts/Heading.ttf") }
+    private val body by lazy { Typeface.createFromAsset(assets,"fonts/Body.ttf") }
+    private val strong by lazy { Typeface.createFromAsset(assets,"fonts/Strong.ttf") }
+    private var sheet:AlertDialog?=null
+    private fun styleText(v:View) {
+        if(v is TextView) v.typeface=when{
+            v.textSize/resources.displayMetrics.scaledDensity>=17 && v !is Button -> heading
+            v is Button -> strong
+            else -> body
+        }
+        if(v is ViewGroup) for(i in 0 until v.childCount)styleText(v.getChildAt(i))
+    }
+    private fun AlertDialog.Builder.openDark():AlertDialog {
+        val dialog=show()
+        dialog.window?.let {
+            it.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(dark))
+            styleText(it.decorView)
+        }
+        return dialog
+    }
     private fun px(n:Int)=(n*resources.displayMetrics.density).toInt()
     private fun label(text:String, size:Int, color:Int=Color.WHITE) = TextView(this).also {
         it.text=text; it.textSize=size.toFloat(); it.setTextColor(color)
@@ -143,8 +163,7 @@ class Home : ScannerActivity() {
         info=label("",14,teal).apply{minLines=2}
         usb=action("USB"){choose(false)}
         wifi=action("WiFi"){choose(true)}
-        row(usb,wifi)
-        address=label("",13)
+        address=TextView(this).apply{setTextColor(Color.LTGRAY);textSize=14f}
         start=action("Start",true){if(Capture.current!=null)halt(true) else request(1)}
         row(start,action("Stop"){halt(false)})
         lens=action("Use front"){
@@ -157,26 +176,23 @@ class Home : ScannerActivity() {
         rate=action("Bitrate"){qualityDialog()}
         landscape=action("Landscape"){selectOrientation(false)}
         portrait=action("Portrait"){selectOrientation(true)}
-        row(landscape,portrait)
-        qr=action("Scan PC QR"){if(scanner!=null)halt(false) else request(2)}
-        pair=action("Manual pairing"){manual()}
+        qr=action("Scan PC QR"){sheet?.dismiss();if(scanner!=null)halt(false) else request(2)}
+        pair=action("Manual pairing"){sheet?.dismiss();manual()}
         settingsButton=action("Settings"){settings()}
         flash=action("Flash off"){Capture.current?.let{it.light(!it.lit)}}
-        row(settingsButton,flash)
-        row(mode,rate)
+        row(settingsButton)
         dim=action("Dim screen"){brightness(!dimmed)}
-        row(lens,dim)
-        row(qr,pair)
         forget=action("Forget PC"){
             AlertDialog.Builder(this).setTitle("Forget the paired PC?").setMessage("Also select Forget phone on Windows.")
                 .setNegativeButton("Cancel",null).setPositiveButton("Forget"){_,_->
                     halt(false);Capture.peer=null;getSharedPreferences("pair",0).edit().clear().apply()
                     Capture.status="Scan the PC QR to pair"
-                }.show()
+                }.openDark()
         }
-        row(forget)
-        detail=label("",12,Color.LTGRAY)
+        panel.addView(qr,LinearLayout.LayoutParams(-1,-2))
+        detail=TextView(this).apply{setTextColor(Color.LTGRAY);textSize=13f}
         setContentView(root)
+        styleText(root)
         selectButtons()
         selectOrientation(vertical)
         ui.post(refresh)
@@ -191,7 +207,7 @@ class Home : ScannerActivity() {
         // Keep the same TextureView and capture session while the window turns.
         root.orientation=if(tall)LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
         stage.layoutParams=if(tall)LinearLayout.LayoutParams(-1,0,1f) else LinearLayout.LayoutParams(0,-1,1f)
-        val controlsHeight=minOf(px(337),resources.displayMetrics.heightPixels*43/100)
+        val controlsHeight=minOf(px(290),resources.displayMetrics.heightPixels*43/100)
         scroll.layoutParams=if(tall)LinearLayout.LayoutParams(-1,controlsHeight) else LinearLayout.LayoutParams(px(306),-1)
         panel.setPadding(if(tall)0 else px(10),if(tall)px(4) else 0,0,0)
         scroll.scrollTo(0,0)
@@ -200,7 +216,7 @@ class Home : ScannerActivity() {
     override fun onConfigurationChanged(newConfig:Configuration){
         super.onConfigurationChanged(newConfig)
         if(!::portrait.isInitialized)return
-        if(vertical)scroll.layoutParams=LinearLayout.LayoutParams(-1,minOf(px(337),resources.displayMetrics.heightPixels*43/100))
+        if(vertical)scroll.layoutParams=LinearLayout.LayoutParams(-1,minOf(px(290),resources.displayMetrics.heightPixels*43/100))
         stage.post{sizePreview(stage.width,stage.height)}
     }
     private fun sizePreview(availableW:Int,availableH:Int) {
@@ -240,6 +256,22 @@ class Home : ScannerActivity() {
                 if(heading && Build.VERSION.SDK_INT>=28)isAccessibilityHeading=true
             })
         }
+        fun attach(view:View){
+            (view.parent as? ViewGroup)?.removeView(view)
+            box.addView(view,LinearLayout.LayoutParams(-1,-2).apply{setMargins(0,px(4),0,px(4))})
+        }
+        fun duo(a:Button,b:Button){
+            val line=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
+            for(button in listOf(a,b)){
+                (button.parent as? ViewGroup)?.removeView(button)
+                line.addView(button,LinearLayout.LayoutParams(0,-2,1f).apply{setMargins(px(3),0,px(3),0)})
+            }
+            attach(line)
+        }
+        textLine("Connection",true)
+        duo(wifi,usb)
+        attach(address)
+        attach(pair)
         textLine("Send to Windows",true)
         val send=RadioGroup(this)
         listOf("Video only","Video and microphone","Microphone only").forEachIndexed{i,s->
@@ -252,22 +284,28 @@ class Home : ScannerActivity() {
         val boost=CheckBox(this).apply{text="Voice boost on phone (up to 24 dB)";isChecked=Capture.boost;minHeight=px(48)}
         box.addView(boost)
         textLine("48 kHz mono   /   Opus 320 kbps\nRequests a 24 bit stereo input. Uses the format available on this phone. Noise reduction is on Windows.")
-        textLine("Focus and detail",true)
+        textLine("Camera",true)
+        textLine("Camera and connection buttons apply immediately. Tap Save for sound and startup preferences.")
+        duo(landscape,portrait)
+        duo(lens,flash)
+        duo(mode,rate)
         textLine(if(active?.highSpeed==true)"High speed capture • Camera managed focus" else if(active?.af==true)"Continuous video focus • Tap the preview to focus" else "Use 30 FPS for tap focus on supported lenses. High speed video needs more light.")
-        box.addView(action("Resolution, FPS and bitrate"){qualityDialog()}.apply{isEnabled=active==null||active.ready;minHeight=px(48)})
         box.addView(action("Refocus centre"){Capture.current?.focus(.5f,.5f)}.apply{isEnabled=active?.af==true;minHeight=px(48)})
-        textLine("Connection and power",true)
+        textLine("Startup and power",true)
+        attach(dim)
+        attach(detail)
         val prefer=CheckBox(this).apply{text="Prefer WiFi when opening AlphaCam";isChecked=prefs.getBoolean("preferWifi",true);minHeight=px(48)}
         val dimStart=CheckBox(this).apply{text="Dim the screen during streaming";isChecked=prefs.getBoolean("dimStart",false);minHeight=px(48)}
         box.addView(prefer);box.addView(dimStart)
         textLine("On your PC enable automatic discovery in Settings. The phone stays in control of Start and Stop.")
-        AlertDialog.Builder(this).setTitle("Settings").setView(ScrollView(this).apply{addView(box)})
+        attach(forget)
+        sheet=AlertDialog.Builder(this).setTitle("Settings").setView(ScrollView(this).apply{addView(box)})
             .setNegativeButton("Cancel",null).setPositiveButton("Save"){_,_->
                 if(active==null && Capture.current==null)Capture.mode=send.checkedRadioButtonId-300
                 Capture.boost=boost.isChecked
                 prefs.edit().putInt("sendMode",Capture.mode).putBoolean("voiceBoost",Capture.boost).putBoolean("preferWifi",prefer.isChecked).putBoolean("dimStart",dimStart.isChecked).apply()
                 if(Capture.current!=null)brightness(dimStart.isChecked)
-            }.show()
+            }.openDark()
     }
     private fun qualityDialog(){
         val isUsb=!lan
@@ -324,7 +362,7 @@ class Home : ScannerActivity() {
                 val target=if(auto.isChecked)0 else slider.progress
                 if(session!=null && session===Capture.current)session.changeQuality(height,target,rates.checkedRadioButtonId)
                 else if(Capture.current==null)Quality.save(this,isUsb,height,target,rates.checkedRadioButtonId)
-            }.show()
+            }.openDark()
     }
     private fun selectButtons(){shade(usb,!lan);shade(wifi,lan);if(Build.VERSION.SDK_INT<30)return;wifi.stateDescription=if(lan)"Selected" else "Available";usb.stateDescription=if(lan)"Available" else "Selected"}
     private fun choose(useWifi:Boolean){
@@ -368,11 +406,11 @@ class Home : ScannerActivity() {
             if(audioPanel.visibility==View.VISIBLE){
                 meter.progress=(db+72).coerceIn(0,72)
                 val gain=if(Capture.boost)"Voice boost on" else "Voice boost off"
-                meterText.showText(if(voice==null)"Mic off   •   $gain\nChoose CABLE Output in your call"
-                    else "$level   •   $gain\n${voice.source}\nChoose CABLE Output in your call")
+                meterText.showText(if(voice==null)"Mic off   •   $gain\nFor calls, select CABLE Output in Windows"
+                    else "$level   •   $gain\n${voice.source}\nFor calls, select CABLE Output in Windows")
             }
             info.showText(Capture.status+if(voice!=null && Capture.mode==1)"   •   $level" else "")
-            settingsButton.showText(when(Capture.mode){1->"Settings • Mic on";2->"Settings • Mic only";else->"Settings"})
+            settingsButton.showText(if(live && Capture.current?.lit==true)"Settings   •   Flash on" else "Settings")
             settingsButton.isEnabled=!scanning
             val light=Capture.current
             val available=light?.ready==true && light.hasLight
@@ -385,6 +423,7 @@ class Home : ScannerActivity() {
             val verb=if(state==2)"Resume" else "Start"
             start.showText(if(state==3)"Pause" else when(Capture.mode){1->"$verb with mic";2->"$verb mic";else->verb})
             start.isEnabled=!scanning
+            qr.visibility=if(scanning || Capture.peer==null)View.VISIBLE else View.GONE
             qr.showText(if(scanning)"Cancel" else "Scan PC QR")
             val height=Quality.height(this@Home,!lan)
             val selected=Quality.rate(this@Home,!lan,height)
@@ -392,6 +431,8 @@ class Home : ScannerActivity() {
             rate.showText(if(selected==0)"Bitrate  Auto" else "Bitrate  "+selected+" Mbps")
             mode.textSize=13f;rate.textSize=13f
             lens.showText(if(Capture.front)"Use rear" else "Use front")
+            pair.visibility=if(Capture.peer==null)View.VISIBLE else View.GONE
+            forget.visibility=if(Capture.peer!=null)View.VISIBLE else View.GONE
             for(b in listOf(usb,wifi,lens,mode,rate,qr,pair,forget)){
                 b.isEnabled=when(b){qr->!live;lens->!scanning&&Capture.mode!=2;mode,rate->!scanning&&(!live||Capture.current?.ready==true);else->!live&&!scanning}
                 b.alpha=if(b.isEnabled)1f else 0.45f
@@ -435,7 +476,7 @@ class Home : ScannerActivity() {
                     Capture.peer=Pairing.create(if(lan)"LAN" else "127.0.0.1",pin.text.toString().replace(" ","").uppercase(Locale.ROOT),null)
                     Capture.status="Tap Start and compare the codes"
                 }catch(e:Exception){Capture.status="Check the fingerprint"}
-            }.show()
+            }.openDark()
     }
     override fun onResume(){super.onResume();onScreen=true;Capture.visible=true;orientPreview(video.width,video.height)}
     override fun onPause(){onScreen=false;Capture.visible=false;Capture.current?.let{if(it.closed || (it.retry && !it.sentVideo))it.finishFromScreen(false)};ui.removeCallbacks(restart);if(scanner!=null){releaseScanner();Capture.status="Scan cancelled"};super.onPause()}
