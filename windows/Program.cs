@@ -86,6 +86,8 @@ sealed partial class Studio:Form {
     }
     public Studio(bool autoUsb,bool autoLan,bool trayStart){
         Text="AlphaCam   |   Camera studio";Font=StudioTheme.Face(11);StudioTheme.Dark(this);
+        var appIcon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        if(appIcon!=null){Icon=appIcon;tray.Icon=appIcon;}
         BackColor=Bg; ForeColor=Ink; StartPosition=FormStartPosition.CenterScreen;
         AutoScaleMode=AutoScaleMode.Dpi;AutoScaleDimensions=new SizeF(96,96);
         ClientSize=new Size(930,606);MinimumSize=new Size(650,460);Padding=new Padding(24,0,24,14);
