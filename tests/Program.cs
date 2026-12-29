@@ -13,6 +13,7 @@ static void Check(bool b,string name){if(!b)throw new Exception(name);Console.Wr
 static void Reject(Action action,string name){try{action();}catch(InvalidDataException){Check(true,name);return;}throw new Exception(name);}
 if(args.Length==1 && args[0]=="core"){
     CoreChecks.Run(Check);
+    StudioChecks.Run(Check);
     return;
 }
 var rotationHeader=new byte[38];
@@ -39,19 +40,20 @@ if(!first)throw new Exception("Close AlphaCam before testing.");
 var folder=Directory.CreateTempSubdirectory("AlphaCamTest");
 try{
 using var id=new Identity(folder.FullName);
+var studio=new StudioBus(folder.FullName);
 using var store=new FrameStore();
 int observed=0;
 using var rx=new Receiver(IPAddress.Loopback,id,store,Console.WriteLine,_=>false,b=>{
     if(b==null)return;
     Interlocked.Exchange(ref observed,Math.Max(b.Height,b.Width)<1280?-1:b.Height>b.Width?1:2);b.Dispose();
-});
+},studio:studio);
 var secret=RandomNumberGenerator.GetBytes(32);
 SslStream Start(byte[] invite,byte[] key,bool v2=false){
     var socket=new TcpClient("127.0.0.1",Receiver.Port);
     var stream=new SslStream(socket.GetStream(),false,(_,cert,_,_)=>cert?.GetCertHashString(HashAlgorithmName.SHA256)==id.Pin);
     stream.ReadTimeout=4000;
     stream.AuthenticateAsClient("AlphaCam",null,args.Contains("tls12")?SslProtocols.Tls12:SslProtocols.Tls12|SslProtocols.Tls13,false);
-    stream.Write(v2?(modern?(combinedProtocol?"AC06"u8:"AC05"u8):"AC03"u8):"AC01"u8);stream.WriteByte(1);stream.Write(invite);stream.Write(key);
+    stream.Write(v2?(modern?(args.Contains("studio")?"AC07"u8:combinedProtocol?"AC06"u8:"AC05"u8):"AC03"u8):"AC01"u8);stream.WriteByte(1);stream.Write(invite);stream.Write(key);
     return stream;
 }
 using(var bad=Start(new byte[32],secret))Check(bad.ReadByte()==0,"invalid invitation");
@@ -62,6 +64,16 @@ if(soundTest){
     audio.ReadExactly(header.AsSpan(0,8));
     byte[] size=new byte[8];Put(size,0,1920);Put(size,4,1080);
     audio.Write(size);audio.WriteByte(2);
+    if(args.Contains("studio")){
+        byte[] snapshot=new byte[24+4*Effects.Dials.Length];
+        audio.ReadExactly(snapshot);
+        Check(Wire.Int(snapshot,20)==6 && Wire.Int(snapshot,8)==0,"phone controls start with recording locked");
+        audio.WriteByte(2);Put(size,0,20);Put(size,4,5);audio.Write(size);
+        audio.ReadExactly(snapshot);
+        Check(rx.Studio.Value.Values[20]==5 && Wire.Int(snapshot,104)==5,"phone gain acknowledged on PC");
+        rx.Studio.Set(2,33);audio.ReadExactly(snapshot);
+        Check(Wire.Int(snapshot,32)==33,"PC relight synchronized to phone");
+    }
     VoiceCheck.Run(rx,audio,args.Contains("cable"));
     return;
 }
@@ -103,6 +115,7 @@ ProcessStartInfo ps=new("ffmpeg",$"-v error -f dshow -rtbufsize 48M -pixel_forma
 if(args.Length>2 && args[2]=="vcam"){
     ps.Arguments=ps.Arguments.Replace("video=AlphaCam","video=\"VCam Camera\"").Replace("-frames:v 32","-frames:v 120");
 }
+bool take=args.Contains("take");
 bool vertical=args.Length>2 && args[2]=="portrait";
 if(vertical)ps.Arguments=ps.Arguments.Replace($"{width}x{height}",$"{height}x{width}");
 using var capture=combined?null:Process.Start(ps)!;
@@ -114,6 +127,14 @@ for(int i=0;i<(offsets.Count-1)*(args.Contains("vcam")?4:1);i++){
     Put(header,8,i);BinaryPrimitives.WriteInt64BigEndian(header.AsSpan(12),i*1000000L/rate);
     header[20]=(byte)(i%rate==0?1:0);Put(header,21,len);
     header[37]=(byte)(i<48?(vertical?1:0):(vertical?0:3));
+    if(take){
+        header[37]=0;
+        if(i==18){
+            studio.Set(35,3);studio.Set(8,5);studio.Record(true,rx);
+            Check(studio.Status==2,"start generated recording "+studio.RecordNote);
+        }
+        if(i==162)studio.Stop();
+    }
     if(combined && i%6!=5){client.WriteByte(1);client.Write(audioPacket!);}
     if(combined && i==35){earlyAudio=rx.LastSound;earlyVideo=rx.LastFrame;}
     if(modern){client.WriteByte(0);header[39]=(byte)(2+(header[37]%2)+(combined?8:0)+(combined && i>=20 && i<46?16:0));}
@@ -125,7 +146,7 @@ for(int i=0;i<(offsets.Count-1)*(args.Contains("vcam")?4:1);i++){
     }
     if(combined && i==78)Check((rx.Flags&24)==8,"flash off confirmed");
     if(i==35)Check(Volatile.Read(ref observed)==(vertical?1:2),"initial preview aspect");
-    if(i==78)Check(Volatile.Read(ref observed)==(vertical?2:1),"live orientation switch without reconnect");
+    if(i==78 && !take)Check(Volatile.Read(ref observed)==(vertical?2:1),"live orientation switch without reconnect");
     if(i==12){
         Check(SpinWait.SpinUntil(()=>rx.Current?.Height==height,5000),"receiver read height");
         rx.SetQuality(height,12,rate).GetAwaiter().GetResult();
@@ -158,6 +179,17 @@ if(args.Length==2 && width==1920){
 if(combined){
     Check(earlyAudio!=0 && earlyVideo!=0 && rx.LastSound>earlyAudio && rx.LastFrame>earlyVideo && rx.Sound!=null,
         "Simultaneous 1080p60 and Opus packets");
+}
+if(take){
+    Check(SpinWait.SpinUntil(()=>folder.GetFiles("*.mkv").Any(f=>f.Length>1024) &&
+        folder.GetFiles("*.wav").Any(f=>f.Length>1024),5000),"separate MKV and WAV "+studio.RecordNote);
+    foreach(var f in folder.GetFiles().Where(f=>f.Extension is ".mkv" or ".wav")){
+        using var proc=Process.Start(new ProcessStartInfo("ffprobe"){
+            UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,
+            ArgumentList={"-v","error","-show_entries","stream=codec_name","-of","csv=p=0",f.FullName}})!;
+        string streams=proc.StandardOutput.ReadToEnd();proc.WaitForExit();
+        Check(f.Extension==".mkv"?streams.Contains("h264") && streams.Contains("aac"):streams.Contains("pcm_s24le"),"recorded streams "+f.Extension);
+    }
 }
 client.Dispose();
 if(capture!=null){

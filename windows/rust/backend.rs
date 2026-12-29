@@ -1,4 +1,6 @@
 #![no_std]
+mod picture;
+mod voice;
 use core::ffi::{c_char, c_void};
 use core::ptr::{null, null_mut};
 

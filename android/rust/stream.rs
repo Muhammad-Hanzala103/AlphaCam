@@ -29,6 +29,13 @@ pub extern "system" fn Java_app_alphacam_mobile_StreamPolicy_tenths(
     if frames<=0 || millis<=0 {return 0}
     ((frames as i64 *10000 + millis/2)/millis).min(1200) as i32
 }
+// Avoid a backlog of masks when camera or CPU load rises.
+#[no_mangle]
+pub extern "system" fn Java_app_alphacam_mobile_StreamPolicy_portraitInterval(
+    _: *mut c_void, _: *mut c_void, cost:i64, thermal:i32
+)->i64 {
+    (cost.clamp(0,500)*2).clamp(if thermal>=3 {250} else {75},500)
+}
 // UX states are shared with the on device controls.
 #[no_mangle]
 pub extern "system" fn Java_app_alphacam_mobile_StreamPolicy_state(

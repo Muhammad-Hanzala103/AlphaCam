@@ -32,6 +32,7 @@ internal static class Program {
 sealed partial class Studio:Form {
     static readonly Color Bg=Color.FromArgb(13,20,27), Card=Color.FromArgb(25,37,47), Ink=Color.FromArgb(234,244,247),
         Teal=Color.FromArgb(90,228,193), Quiet=Color.FromArgb(166,187,197);
+    readonly StudioBus studio=new();
     readonly Identity id=new();
     readonly FrameStore frames=new();
     readonly PictureBox view=new(){Dock=DockStyle.Fill,SizeMode=PictureBoxSizeMode.Zoom,BackColor=Color.FromArgb(6,12,16)};
@@ -279,7 +280,7 @@ sealed partial class Studio:Form {
                 if(!IsDisposed && IsHandleCreated)BeginInvoke(()=>{if(run==epoch)state.Text=msg;});
             },code=> !IsDisposed && (bool)Invoke(()=>run==epoch && StudioTheme.Show(this,
                 "Does your phone show  "+code+"  ?\nOnly approve a match.","Pair AlphaCam",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)==DialogResult.Yes),
-                img=>{if(run!=epoch){img?.Dispose();return;}Interlocked.Exchange(ref next,img)?.Dispose();Interlocked.Exchange(ref lastImage,img==null?0:Environment.TickCount64);},target,r.Mask,reduce,bridge,mute,limit);
+                img=>{if(run!=epoch){img?.Dispose();return;}Interlocked.Exchange(ref next,img)?.Dispose();Interlocked.Exchange(ref lastImage,img==null?0:Environment.TickCount64);},target,r.Mask,reduce,bridge,mute,limit,studio);
             SyncPreferences();state.Text="Waiting for phone";
             help.Text=link+"    /    "+r.Address+"\n\n"+(id.Peer==null?"Scan the QR with AlphaCam on the phone, then tap Start.":(r.Serial!=null?"Tap USB, then Start on the phone.":"Tap WiFi and Start on your phone."))+
                 "\nChoose AlphaCam in VCam or OBS.";
@@ -328,6 +329,8 @@ sealed partial class Studio:Form {
         }
         if(showingQR){SetImage(null);showingQR=false;forget.Enabled=true;help.Text="Paired. Use the same link on both devices.\n\nSelect AlphaCam in VCam. For effects, select VCam Camera in OBS.";}
         var caption=!live?link+"    /    Receiver ready":link+(rx.Media==2?"    /    Mic only":"    /    H.264")+(rx.Media!=0?"    /    Opus 48 kHz mono    /    "+(mute?"Muted on PC":rx.Sound?.Route):"    /    Video only");
+        if(studio.Note.Length>0)caption=studio.Note;
+        if(studio.Status==2)caption="●  REC     "+caption;
         if(status.Text!=caption)status.Text=caption;
         var trayMessage=live?"AlphaCam   •   Live on "+link:"AlphaCam   •   Waiting for phone";
         if(tray.Text!=trayMessage)tray.Text=trayMessage;

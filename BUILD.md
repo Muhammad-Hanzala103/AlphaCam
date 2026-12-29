@@ -8,7 +8,8 @@ The public downloads contain the runtime files. This guide is for contributors b
 * Java 21, Android SDK platform 37, build tools 36.0.0 and platform tools. Set JAVA_HOME and ANDROID_HOME. Gradle uses the checked in wrapper. Android Studio can open the android directory.
 * LLVM MinGW UCRT x64 with clang 23 and LLD. The build was tested with the 20261215 package. Set LLVM_MINGW to its extracted directory. The scripts also recognize .work/llvm-mingw-20261215-ucrt-x86_64.
 * Rust 1.91.1 for the x64 Windows MSVC host with the Android targets below. The Windows Rust library uses rustc, rust lld and the LLVM MinGW import library tool. Windows supplies winsqlite3.dll.
-* FFmpeg with DirectShow and libx264 for integration tests. It is not required at runtime.
+* FFmpeg with DirectShow, AAC and libx264 and ffprobe for tests. FFmpeg is required for recording and looping backgrounds only. The paired camera, portrait processing and voice rack work independently.
+* Run scripts/model.ps1 before a standalone Gradle or .NET build. It verifies the pinned portrait model and Android dependency notices. The full build calls it automatically. Microsoft ONNX Runtime is restored by NuGet and Gradle.
 
 Tool sources include [Android Studio](https://developer.android.com/studio), [Microsoft .NET](https://dotnet.microsoft.com/download/dotnet/10.0), [LLVM MinGW](https://github.com/mstorsjo/llvm-mingw/releases), [rustup](https://rustup.rs) and [FFmpeg](https://ffmpeg.org/download.html).
 
@@ -26,6 +27,8 @@ Stop the receiver and close camera and audio clients before running these comman
 ```powershell
 .\scripts\Register.ps1
 .\scripts\test.ps1
+dotnet tests/bin/Release/net10.0-windows/Checks.dll sound studio
+dotnet tests/bin/Release/net10.0-windows/Checks.dll .work/fast.h264 1920 60 combined take
 javac -d .work/gain android/app/src/main/java/app/alphacam/mobile/VoiceGain.java tests/VoiceGainCheck.java
 java -cp .work/gain app.alphacam.mobile.VoiceGainCheck
 dotnet tests/bin/Release/net10.0-windows/Checks.dll .work/fast.h264 1920 60 combined tls12
@@ -44,6 +47,7 @@ During a consented live video session, scripts/cadence.ps1 compares frame counts
 Start with a successful native build. Include the two OFL licenses in both packages. The Figtree regular and bold and Fraunces semibold static instances are bundled in android/app/src/main/assets/fonts and embedded by the Windows project. Publish a Windows receiver with its own runtime, then prepare the ZIP. The release script checks its file list and includes the relevant license notices.
 
 ```powershell
+.\scripts\model.ps1
 dotnet publish windows -c Release -r win-x64 --self-contained true -o .work/public/AlphaCam -p:DebugType=None -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true
 .\scripts\windowsRelease.ps1
 .\android\gradlew.bat -p android :app:lintRelease :app:assembleRelease

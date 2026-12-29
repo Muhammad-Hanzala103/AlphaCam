@@ -120,7 +120,7 @@ final class Pairing {
         s.startHandshake();
         s.setSoTimeout(mode==2?45000:8000);
         DataOutputStream out=new DataOutputStream(s.getOutputStream());
-        out.writeBytes("AC06");out.writeByte(mode);out.write(invite);out.write(secret);out.flush();
+        out.writeBytes("AC07");out.writeByte(mode);out.write(invite);out.write(secret);out.flush();
         DataInputStream in=new DataInputStream(s.getInputStream());
         if(in.read()!=1)throw new SecurityException("Pairing expired or declined. Forget on both devices and pair again.");
         long generation=in.readLong();

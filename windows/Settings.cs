@@ -26,14 +26,14 @@ sealed partial class Studio {
         using var form=new Form{
             Text="AlphaCam settings",BackColor=Bg,ForeColor=Ink,Font=StudioTheme.Face(11),
             StartPosition=FormStartPosition.CenterParent,ClientSize=new Size(750,584),
-            MinimumSize=new Size(725,460),MinimizeBox=false,MaximizeBox=false,ShowInTaskbar=false,
+            MinimumSize=new Size(725,550),MinimizeBox=false,MaximizeBox=false,ShowInTaskbar=false,
             AutoScaleMode=AutoScaleMode.Dpi,AutoScaleDimensions=new SizeF(96,96),Padding=new Padding(18)
         };
         StudioTheme.Dark(form);
         var root=Stack(0,62);form.Controls.Add(root);
         var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,158));layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));root.Controls.Add(layout);
-        var nav=Stack(54,51,51,51,51,0);nav.Padding=new Padding(0,0,14,0);
+        var nav=Stack(48,46,46,46,46,46,46,46,46,0);nav.Padding=new Padding(0,0,14,0);
         nav.Controls.Add(TextLine("Settings",18,Ink,true));
         var host=new Panel{Dock=DockStyle.Fill,BackColor=Card,Margin=Padding.Empty};
         layout.Controls.Add(nav,0,0);layout.Controls.Add(host,1,0);
@@ -124,6 +124,99 @@ sealed partial class Studio {
             if(meter.Text!=message)meter.Text=message;
         };
         refreshSound.Start();
+        var studioPages=new[]{Section("Background"),Section("Video filters"),Section("Voice rack"),Section("Recording")};
+        var refreshers=new List<Action>();
+        var built=new HashSet<int>();
+        void BuildPanel(int tab){
+            if(!built.Add(tab))return;
+            var page=studioPages[tab];
+            Note(page,new[]{"Background studio","Video filters","Voice rack","Recording"}[tab],true);
+            Note(page,new[]{
+                "Changes are live. Phone AI needs an open preview. Choose files here before selecting them on the phone.",
+                "Changes apply to preview, virtual camera and recording for this app session.",
+                "Apply a preset or adjust each control. The lowest gate and expander values turn them off. Routing and mute are under Microphone.",
+                "Saves to Videos / AlphaCam. Requires FFmpeg on PATH. Start the chosen inputs on the phone first. Format changes apply to the next take."
+            }[tab]);
+            void Tool(string label,Action action){
+                var b=ActionButton(label);b.BackColor=Bg;b.Dock=DockStyle.None;b.Width=420;b.Height=40;
+                b.Click+=(_,_)=>action();page.Controls.Add(b);
+            }
+            if(tab==2){
+                var presets=Selector();presets.Dock=DockStyle.None;presets.Width=420;presets.AccessibleName="Voice preset";
+                presets.Items.AddRange(Effects.Voices);presets.Items.Add("Custom");
+                presets.SelectionChangeCommitted+=(_,_)=>{if(presets.SelectedIndex is >=0 and <4)studio.Set(-1,presets.SelectedIndex);};
+                page.Controls.Add(presets);
+                Effects? changed=null;
+                refreshers.Add(()=>{
+                    if(!page.Visible || presets.DroppedDown || changed==studio.Value)return;
+                    changed=studio.Value;
+                    int n=Array.FindIndex(Effects.Presets,v=>changed.Values.AsSpan(20,15).SequenceEqual(v));
+                    presets.SelectedIndex=n<0?4:n;
+                });
+            }
+            if(tab==3){
+                var status=Note(page,"Ready");status.ForeColor=Teal;
+                var allow=Toggle(page,"Allow phone recording controls until disconnect",studio.Remote);
+                allow.CheckedChanged+=(_,_)=>{studio.Remote=allow.Checked;studio.Notify();};
+                Tool("Start recording",()=>{if(rx!=null)studio.Record(true,rx);else studio.RecordNote="Start the receiver first.";});
+                Tool("Stop recording",()=>studio.Stop());
+                refreshers.Add(()=>{
+                    allow.Enabled=rx?.IsLive==true;allow.Checked=studio.Remote;
+                    status.Text=studio.RecordNote.Length==0?"Ready":studio.RecordNote;
+                });
+            }
+            int[] ids=tab switch{
+                0=>[0,1,2,3,4,5,6,7,44,46,17],
+                1=>[48,49,8,9,47,10,11,18,12,19,13,42,43,14,45,15,16],
+                2=>Enumerable.Range(20,15).ToArray(),
+                _=>Enumerable.Range(35,7).ToArray()
+            };
+            foreach(int index in ids){
+                var dial=Effects.Dials[index];
+                var line=new TableLayoutPanel{Height=39,Width=427,ColumnCount=2,RowCount=1,Margin=new Padding(3,3,0,3)};
+                line.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,190));line.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+                line.Controls.Add(TextLine(dial.Name,11,Ink),0,0);
+                if(dial.Options!=null || (dial.Min==0 && dial.Max==1)){
+                    var input=Selector();input.AccessibleName=dial.Name;input.BackColor=Bg;
+                    input.Items.AddRange((dial.Options??"Off|On").Split('|'));
+                    input.SelectedIndex=studio.Value.Values[index];
+                    input.SelectionChangeCommitted+=(_,_)=>studio.Set(index,input.SelectedIndex);
+                    refreshers.Add(()=>{if(page.Visible && !input.DroppedDown)input.SelectedIndex=studio.Value.Values[index];});
+                    line.Controls.Add(input,1,0);
+                }else{
+                    var input=new NumericUpDown{Minimum=dial.Min,Maximum=dial.Max,Value=studio.Value.Values[index],
+                        AccessibleName=dial.Name,BackColor=Bg,ForeColor=Ink,BorderStyle=BorderStyle.FixedSingle,
+                        Dock=DockStyle.Fill,Margin=new Padding(0,5,6,0)};
+                    bool silent=false;
+                    input.ValueChanged+=(_,_)=>{if(!silent)studio.Set(index,(int)input.Value);};
+                    refreshers.Add(()=>{if(page.Visible && !input.Focused){silent=true;input.Value=studio.Value.Values[index];silent=false;}});
+                    line.Controls.Add(input,1,0);
+                }
+                page.Controls.Add(line);
+            }
+            void Pick(string filter,int kind){
+                using var dialog=new OpenFileDialog{Filter=filter,CheckFileExists=true};
+                if(dialog.ShowDialog(form)!=DialogResult.OK)return;
+                var path=dialog.FileName;
+                studio.Files=kind switch{0=>studio.Files with{Photo=path},1=>studio.Files with{Clip=path},_=>studio.Files with{Curve=path}};
+                studio.Set(kind==2?19:0,kind==2?4:kind==0?4:5);
+            }
+            if(tab==0){
+                Tool("Choose photo",()=>Pick("Photos|*.jpg;*.jpeg;*.png;*.bmp",0));
+                Tool("Choose looping video",()=>Pick("Local video|*.mp4;*.mov",1));
+                Note(page,"Video needs FFmpeg. Remove to green gives keyable output for OBS. Files stay on this PC.");
+            }
+            if(tab==1)Tool("Load a 1D tone LUT",()=>Pick("Tone curve|*.cube",2));
+            if(tab!=3)Tool("Reset this section",()=>{
+                if(tab==2)studio.Set(-1,0);
+                else foreach(int i in ids)studio.Set(i,Effects.Dials[i].Value);
+            });
+        }
+        for(int i=0;i<studioPages.Length;i++){
+            int tab=i;
+            studioPages[i].VisibleChanged+=(_,_)=>{if(studioPages[tab].Visible)BuildPanel(tab);};
+        }
+        refreshSound.Tick+=(_,_)=>{foreach(var refreshControl in refreshers)refreshControl();};
         var general=Section("General");
         Note(general,"Startup and preview",true);
         using var key=Registry.CurrentUser.OpenSubKey(RunKey);

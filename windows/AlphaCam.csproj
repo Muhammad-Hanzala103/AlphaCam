@@ -7,11 +7,13 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <PlatformTarget>x64</PlatformTarget>
-    <Version>0.8.0</Version>
+    <Version>0.9.0</Version>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="../android/app/src/main/assets/fonts/*.ttf" LogicalName="%(Filename)%(Extension)" />
     <PackageReference Include="NAudio.WinMM" Version="2.2.1" />
     <PackageReference Include="QRCoder" Version="1.7.0" />
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.24.4" />
+    <EmbeddedResource Include="../.work/person.onnx" LogicalName="person.onnx" />
   </ItemGroup>
 </Project>

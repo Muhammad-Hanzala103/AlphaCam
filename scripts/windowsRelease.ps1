@@ -16,5 +16,16 @@ Copy-Item "$nuget/microsoft.netcore.app.runtime.win-x64/$version/THIRD-PARTY-NOT
 Copy-Item "$nuget/microsoft.windowsdesktop.app.runtime.win-x64/$version/LICENSE" "$out/DesktopLicense.txt" -Force
 Copy-Item android/app/src/main/assets/fonts/heading-font-license.txt,android/app/src/main/assets/fonts/latin-font-license.txt $out -Force
 $files=@('heading-font-license.txt','latin-font-license.txt','AlphaCam.exe','AlphaCore.dll','AlphaCamera.dll','AlphaMic.dll','AlphaOpus.dll','AlphaDecode.dll','PhoneCam.LICENSE.txt','Install.cmd','Uninstall.cmd','LICENSE','QUICKSTART.md','NOTICES.txt','LLVM.txt','Opus.txt','RuntimeLicense.txt','RuntimeNotices.txt','DesktopLicense.txt')
-if((Compare-Object $files @(Get-ChildItem $out -Name))){throw 'Unexpected release contents'}
-Compress-Archive -LiteralPath $out -DestinationPath 'release/AlphaCamWindows.zip' -Force -CompressionLevel Fastest
+Copy-Item "$nuget/microsoft.ml.onnxruntime/1.24.4/LICENSE" "$out/OnnxLicense.txt" -Force
+Copy-Item "$nuget/microsoft.ml.onnxruntime/1.24.4/ThirdPartyNotices.txt" "$out/OnnxNotices.txt" -Force
+Copy-Item docs/Apache.txt $out -Force
+$files+=@('OnnxLicense.txt','OnnxNotices.txt','Apache.txt')
+$entries=Get-ChildItem $out -Name | Where-Object {$_ -notin 'onnxruntime.lib','onnxruntime_providers_shared.lib'}
+if((Compare-Object $files $entries)){throw 'Unexpected release contents'}
+$zip=[IO.Compression.ZipFile]::Open("$PWD/release/AlphaCamWindows.zip.new",'Create')
+try{
+    foreach($name in $files){
+        [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,"$PWD/$out/$name","AlphaCam/$name",'Fastest') | Out-Null
+    }
+}finally{$zip.Dispose()}
+Move-Item -LiteralPath 'release/AlphaCamWindows.zip.new' -Destination 'release/AlphaCamWindows.zip' -Force

@@ -79,13 +79,15 @@ internal sealed class PhoneAudio : IDisposable {
         Clear();Level=0;PeakDb=-96;blocks=peak=0;
         if(bridge)ChangeRoute(false);
     }
-    public void Push(byte[] packet,bool reduce,bool route,bool mute){
+    readonly VoiceRack rack=new();
+    public void Push(byte[] packet,bool reduce,bool route,bool mute,Effects? fx=null){
         if(closed)return;
         if(packet.Length!=800 || opus_decode_float(decoder,packet,800,pcm,960,0)!=960)
             throw new InvalidDataException("Invalid Opus packet");
         if(bridge!=(route&&!mute) || (bridge && Environment.TickCount64>=retryAt && cable?.PlaybackState!=PlaybackState.Playing))
             ChangeRoute(route&&!mute);
-        int value=ac_audio(dsp,pcm,bytes,reduce?1:0,mute?1:0);
+        rack.Apply(pcm,fx?.Voice);
+        int value=ac_audio(dsp,pcm,bytes,reduce || fx?.Values[34]==1?1:0,mute?1:0);
         if(value<0)throw new InvalidDataException("Microphone processing failed");
         peak=Math.Max(peak,value);
         if(++blocks==10 || mute){

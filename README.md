@@ -4,9 +4,9 @@ Use an Android phone as a webcam or microphone on a Windows PC. Connect over you
 
 **[Download for Android](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/latest/download/AlphaCam.apk)** · **[Download for Windows](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/latest/download/AlphaCamWindows.zip)** · [Release notes and checksums](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/latest)
 
-**[v0.8.0](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/tag/v0.8.0)** · **Android 8+** · **Windows x64** · **Kotlin and Rust** · **[MIT](LICENSE)**
+**[v0.9.0](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/tag/v0.9.0)** · **Android 8+** · **Windows x64** · **Kotlin and Rust** · **[MIT](LICENSE)**
 
-[Setup](#install-and-pair) · [Camera](#camera-controls) · [Microphone](#microphone) · [Troubleshooting](#connection-help) · [Architecture](#architecture) · [Tests](#verification-and-limits) · [Contributing](#contributing)
+[Setup](#install-and-pair) · [Studio](#live-studio) · [Recording](#record-locally) · [Camera](#camera-controls) · [Microphone](#microphone) · [Troubleshooting](#connection-help) · [Architecture](#architecture) · [Tests](#verification-and-limits) · [Contributing](#contributing)
 
 AlphaCam is for calls, streaming and recording through a compatible PC application. The phone handles capture and encoding. Choose camera only, microphone only or both. After pairing, start from the phone without typing an address every time. The receiver can wait in the Windows tray. Neither device needs a cloud account.
 
@@ -31,6 +31,29 @@ No development SDK is required to use WiFi. Available frame rates, lens controls
 3. Open **Settings** on Windows. Under **Connection**, select your Ethernet or WiFi adapter. Close Settings and click **Start receiver**. Choose WiFi in phone Settings and tap **Scan PC QR**. Treat the QR as private. Tap **Start**. You can also use Manual pairing and compare the confirmation codes.
 4. In OBS or VCam select **AlphaCam** as the input. When using VCam effects select **VCam Camera** in the destination app. Match the camera resolution, frame rate and orientation to the phone. Select NV12 when offered.
 5. Next time, open the receiver and tap Start on your phone. Settings on Windows can start the receiver at sign in. Only the phone can start streaming.
+
+## Live studio
+
+Install both 0.9 apps together. Update Windows first. Previous phones can still stream to the receiver, but the new phone protocol needs an updated PC. Begin a paired stream. In Android Settings tap **Live filters and recording**. In Windows Settings use **Background**, **Video filters**, **Voice rack** or **Recording**. Changes in these sections apply immediately. Windows sends the current settings when the phone connects and confirms changes from either screen. The studio resets when the PC app exits. File selection and recording permission stay on Windows.
+
+| Section | What to try |
+| --- | --- |
+| Background | Choose portrait blur, removal onto green for OBS, a solid color, a photo, or a looping MP4 or MOV clip. Select the file on Windows first. Use green, blue, another key color or luma with edge softness and threshold controls. Choose a replacement under Key fill. |
+| Portrait AI | Select PC or Phone for the person mask. Keep the phone preview open for Phone mode. Windows takes over if masks stop arriving. Face light lifts the detected subject, favoring warm skin tones. It does not track individual faces. |
+| Video filters | Try the phone camera looks and exposure steps on supported lenses. The phone returns supported settings and disables these controls during constrained high speed capture. Adjust exposure, gamma, contrast, color, sharpness, zoom, pan, mirror, framing and scroll in the receiver. Choose a PNG, BMP or JPEG for a luma mask or overlay. |
+| Tone | Try film, contrast or shadow lift. Import a 1D .cube file for a luminance curve. The curve averages RGB channels and replaces exposure and gamma adjustments. 3D LUTs and OBS plugin binaries are unsupported. |
+| Voice rack | Start with Original, Podcast, Clear calls or Warm studio. Adjust gain, high pass, three band EQ, de esser, gate, expander, compression, attack, release, polarity, limiter and pause noise reduction. Gate and expander switch off at the minimum. Microphone mute and cable routing are separate. |
+| Sync | Render delay buffers up to 200 ms with a 32 MiB queue cap. Recording audio offset delays recorded audio. Stop recording before rotating the phone or changing stream format. |
+
+The phone applies supported camera looks before encoding. Portrait AI can run on either device. Composition, tone processing and the voice rack run on Windows. The phone preview does not display the complete composite. An unfiltered image can cross the paired link. Subject segmentation can miss edges or people. Do not rely on it for privacy. The camera uses opaque NV12, so for transparency select **Remove to green** and add a chroma key in OBS.
+
+### Record locally
+
+1. Install a Windows x64 build of [FFmpeg](https://ffmpeg.org/download.html) with DirectShow, libx264 and AAC. Make ffmpeg.exe available on PATH and reopen AlphaCam. This is also needed for looping video backgrounds. Other effects work without FFmpeg.
+2. Run Install.cmd to register both AlphaCam devices. Start the matching video and microphone inputs. Under **Recording**, choose MKV or fragmented MP4, video only, video with mic, a separate WAV alongside video, or WAV only. Select encoding rate, FPS, audio bitrate and encoder. Software AVC uses two encoding threads. NVIDIA and Intel modes require a compatible encoder and driver.
+3. Obtain consent. Press **Start recording** on Windows, or explicitly allow phone controls for this connection and press Start in the phone Record tab. Look for the recording indicator. Stop before closing the app. Check the files in **Videos / AlphaCam**. If recording fails, check device registration, FFmpeg, available space and software AVC. The WAV output is mono 24 bit PCM. Actual capture precision depends on the source.
+
+No studio media is uploaded. Local files stay in their chosen locations. Recordings contain the processed camera or microphone feed, including effects and mute. Ending the connection stops recording and clears remote recording permission. The application does not start recording on launch.
 
 ## Camera controls
 
@@ -64,7 +87,7 @@ Select **AlphaCam Mic** in a compatible DirectShow app. For a system microphone,
 
 ## Privacy and responsible use
 
-Pair only devices you control. Obtain consent before transmitting video or sound. The receiver can request orientation, focus, flash, bitrate and resolution during an active camera session. The link uses TLS with a pinned PC certificate. Pairing data stays on the devices. AlphaCam does not save media. Other applications receiving your camera or microphone may record it.
+Pair only devices you control. Obtain consent before transmitting or recording video or sound. The receiver can control camera settings and filters during a session. The link uses TLS with a pinned PC certificate. Pairing data stays on the devices. Recording is optional. Other applications receiving your camera or microphone may record it.
 
 ## Architecture
 
@@ -76,7 +99,11 @@ flowchart LR
     B --> E
     E --> F[Windows receiver]
     F --> G[Media Foundation decoder]
-    G --> H[AlphaCam camera]
+    G --> N[Rust video filters]
+    O[Phone or PC portrait AI] --> N
+    N --> H[AlphaCam camera]
+    H --> R[Optional local recording]
+    J --> R
     F --> I[Rust audio processing]
     I --> J[AlphaCam Mic]
     I --> K[Optional VB Audio Cable]
@@ -87,7 +114,7 @@ flowchart LR
 | --- | --- |
 | `android/app` | Kotlin interface, Android camera and microphone APIs, hardware encoding and connection management |
 | `android/rust` and `android/voice.c` | Stream policy, frame counters and the native Opus adapter |
-| `windows/rust` | Preview scheduling, 24 bit PCM processing, optional filtering, mute and preferences through Windows SQLite |
+| `windows/rust` | NV12 blending and color processing, preview scheduling, mono DSP, 24 bit PCM processing and Windows SQLite preferences |
 | `windows` | C# Windows Forms interface, device selection, TLS receiver and media integration |
 | `camera` | C++ Windows decoder and DirectShow filters |
 | `scripts`, `tests`, `docs` | Build, installation, generated media checks and documentation |
@@ -106,6 +133,7 @@ See [BUILD.md](BUILD.md) for SDKs, dependencies, compilation, packaging and gene
 
 ## Versions and next steps
 
+* **0.9.0** adds live studio controls, local portrait masks, voice presets, camera effects and optional recording. The mask model loads only when selected. Camera cadence is requested independently of mask updates. Integration checks use simulated phones. Device validation is still needed.
 * **0.8.0** brings grouped settings, a dark Windows title bar, voice boost, cable diagnostics, bounded WiFi video recovery and the Rust desktop library.
 * **0.7.0** introduced the public Android and Windows downloads, camera light control and 60 FPS settings.
 * Planned coverage includes more Android cameras, Windows 10 devices and longer call tests. A standalone Windows system microphone driver is outside this release.
@@ -113,6 +141,10 @@ See [BUILD.md](BUILD.md) for SDKs, dependencies, compilation, packaging and gene
 ## Contributing
 
 Open an issue with the app version, OS version, selected mode and steps to reproduce. Omit network addresses, pairing codes, personal data and recordings. For changes, include a focused test and the checks you ran. The maintainer is [Muhammad Hanzala](https://github.com/Muhammad-Hanzala103).
+
+## Credits
+
+[OBS filters](https://obsproject.com/kb/filters-guide) inspired the workflow. [ONNX Runtime](https://onnxruntime.ai/) runs the [MediaPipe selfie model](https://huggingface.co/onnx-community/mediapipe_selfie_segmentation) locally. The project does not include OBS, FFmpeg or VB Audio binaries.
 
 ## License
 

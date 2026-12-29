@@ -1,4 +1,9 @@
-AlphaCam 0.8.0
+AlphaCam 0.9.0
+
+ONNX Runtime from Microsoft is licensed under the MIT License. See OnnxLicense.txt and OnnxNotices.txt.
+The MediaPipe Selfie Segmentation model from Google, converted by ONNX Community, is provided under Apache License 2.0. See Apache.txt.
+https://huggingface.co/onnx-community/mediapipe_selfie_segmentation/tree/be49485c8e027524be38591817fc5cd31bd9d00e
+OBS is a workflow reference only. No OBS plugins or code are bundled.
 
 Figtree by the Figtree Project Authors and Fraunces by the Fraunces Project Authors are bundled as static font instances under the SIL Open Font License 1.1. See latin-font-license.txt and heading-font-license.txt in the Windows package or the fonts directory of the Android assets.
 

@@ -1,4 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 <PropertyGroup><TargetFramework>net10.0-windows</TargetFramework><UseWindowsForms>true</UseWindowsForms><OutputType>Exe</OutputType><AllowUnsafeBlocks>true</AllowUnsafeBlocks><ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable></PropertyGroup>
 <ItemGroup><PackageReference Include="NAudio.WinMM" Version="2.2.1" /><Compile Include="../windows/Audio.cs" Link="Audio.cs"/><Compile Include="../windows/Video.cs" Link="Video.cs"/><Compile Include="../windows/Receiver.cs" Link="Receiver.cs"/></ItemGroup>
+<ItemGroup>
+  <Compile Include="../windows/Effects*.cs"/>
+  <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.24.4" />
+  <EmbeddedResource Include="../.work/person.onnx" LogicalName="person.onnx" />
+</ItemGroup>
 </Project>

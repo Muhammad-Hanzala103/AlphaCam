@@ -242,6 +242,98 @@ class Home : ScannerActivity() {
         }
         video.setTransform(transform)
     }
+    private var portraitWorker:Portrait?=null
+    private val portraitTick=object:Runnable{
+        override fun run(){
+            if(!onScreen)return
+            val link=Capture.current?.effects
+            val values=link?.values
+            if(values!=null && values[1]==1 && (values[0] in 1..5 || values[2]>0)){
+                if(portraitWorker==null)portraitWorker=Portrait()
+                portraitWorker?.sample(video,link,scanner==null && Capture.mode!=2)
+                ui.postDelayed(this,60)
+            }else{
+                portraitWorker?.close()
+                portraitWorker=null
+            }
+        }
+    }
+
+    private fun studio(link:StudioLink){
+        val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(px(20),px(6),px(20),px(12))}
+        val tabs=RadioGroup(this).apply{orientation=RadioGroup.HORIZONTAL}
+        val items=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
+        val message=TextView(this).apply{setTextColor(teal);textSize=14f}
+        val update=mutableListOf<(IntArray)->Unit>()
+        fun button(name:String,run:()->Unit){
+            items.addView(action(name,run=run).apply{minHeight=px(48)})
+        }
+        fun page(tab:Int){
+            items.removeAllViews();update.clear()
+            if(tab==2)StudioLink.voices.forEachIndexed{i,name->button(name){link.update(-1,i)}}
+            if(tab==3){
+                button("Start recording on PC"){link.update(-2,1)}
+                button("Stop recording"){link.update(-2,0)}
+            }
+            val indices=when(tab){
+                0->(0..7).toList()+44
+                1->listOf(48,49)+(8..19).toList()+listOf(42,43,45,46,47)
+                2->(20..34).toList()
+                else->(35..41).toList()
+            }
+            for(i in indices){
+                val d=StudioLink.dials[i]
+                val label=TextView(this).apply{textSize=16f;setTextColor(Color.WHITE)}
+                val options=d.options?.split('|')
+                val slider=SeekBar(this).apply{
+                    max=d.max-d.min;minimumHeight=px(48);contentDescription=d.label
+                }
+                fun show(v:Int){
+                    val value=options?.getOrNull(v)?:if(d.max==1 && d.min==0)if(v==1)"On" else "Off"
+                        else if(v== -80 && (i==21 || i==22))"Off" else v.toString()
+                    label.text="${d.label}    $value"
+                }
+                var dragging=false
+                slider.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+                    override fun onStartTrackingTouch(s:SeekBar){dragging=true}
+                    override fun onProgressChanged(s:SeekBar,p:Int,user:Boolean){
+                        if(user){show(p+d.min);if(!dragging)link.update(i,p+d.min)}
+                    }
+                    override fun onStopTrackingTouch(s:SeekBar){dragging=false;link.update(i,s.progress+d.min)}
+                })
+                update.add{values->if(!dragging){show(values[i]);slider.progress=values[i]-d.min}}
+                items.addView(label);items.addView(slider)
+            }
+            link.values?.let{v->update.forEach{it(v)}}
+            styleText(items)
+        }
+        listOf("Scene","Color","Voice","Record").forEachIndexed{i,name->
+            tabs.addView(RadioButton(this).apply{id=600+i;text=name;minHeight=px(48);textSize=13f})
+        }
+        box.addView(HorizontalScrollView(this).apply{addView(tabs)})
+        box.addView(message);box.addView(items)
+        tabs.setOnCheckedChangeListener{_,id->page(id-600)}
+        tabs.check(tabs.getChildAt(0).id)
+        val dialog=AlertDialog.Builder(this).setTitle("Live studio")
+            .setView(ScrollView(this).apply{addView(box)}).setNegativeButton("Done",null).openDark()
+        var last:IntArray?=null
+        val watch=object:Runnable{
+            override fun run(){
+                if(!dialog.isShowing)return
+                if(Capture.current?.effects!==link){dialog.dismiss();return}
+                val v=link.values
+                if(v!=null && v!==last){last=v;update.forEach{it(v)}}
+                message.text=when(link.recording){
+                    2->"Recording on PC"
+                    3->"Recording failed. Check Windows Settings."
+                    1->"Phone recording controls enabled"
+                    else->"Recording controls locked on PC"
+                }+"\nChanges are live. Choose files on PC. Phone AI needs the preview open."
+                ui.postDelayed(this,300)
+            }
+        }
+        watch.run()
+    }
     private fun settings(){
         val active=Capture.current
         val prefs=getSharedPreferences("video",0)
@@ -268,6 +360,10 @@ class Home : ScannerActivity() {
             }
             attach(line)
         }
+        textLine("Studio",true)
+        val studioLink=active?.effects
+        if(studioLink?.values!=null)attach(action("Live filters and recording"){studio(studioLink)})
+        else textLine("Start a stream to control filters and recording on a paired PC with AlphaCam 0.9 or later.")
         textLine("Connection",true)
         duo(wifi,usb)
         attach(address)
@@ -384,6 +480,8 @@ class Home : ScannerActivity() {
     private val refresh=object:Runnable{
         override fun run(){
             val live=Capture.current!=null
+            if(onScreen && portraitWorker==null)portraitTick.run()
+            if(!onScreen && portraitWorker!=null){portraitWorker?.close();portraitWorker=null}
             if(live && Capture.portrait!=vertical)selectOrientation(Capture.portrait)
             if(live!=streaming){
                 streaming=live
@@ -410,7 +508,7 @@ class Home : ScannerActivity() {
                     else "$level   •   $gain\n${voice.source}\nFor calls, select CABLE Output in Windows")
             }
             info.showText(Capture.status+if(voice!=null && Capture.mode==1)"   •   $level" else "")
-            settingsButton.showText(if(live && Capture.current?.lit==true)"Settings   •   Flash on" else "Settings")
+            settingsButton.showText(if(Capture.current?.effects?.recording==2)"Settings   •   Recording" else if(live && Capture.current?.lit==true)"Settings   •   Flash on" else "Settings")
             settingsButton.isEnabled=!scanning
             val light=Capture.current
             val available=light?.ready==true && light.hasLight
@@ -479,6 +577,14 @@ class Home : ScannerActivity() {
             }.openDark()
     }
     override fun onResume(){super.onResume();onScreen=true;Capture.visible=true;orientPreview(video.width,video.height)}
-    override fun onPause(){onScreen=false;Capture.visible=false;Capture.current?.let{if(it.closed || (it.retry && !it.sentVideo))it.finishFromScreen(false)};ui.removeCallbacks(restart);if(scanner!=null){releaseScanner();Capture.status="Scan cancelled"};super.onPause()}
-    override fun onDestroy(){ui.removeCallbacksAndMessages(null);releaseScanner();super.onDestroy()}
+    override fun onPause(){
+        onScreen=false;Capture.visible=false
+        ui.removeCallbacks(portraitTick)
+        portraitWorker?.close();portraitWorker=null
+        Capture.current?.let{if(it.closed || (it.retry && !it.sentVideo))it.finishFromScreen(false)}
+        ui.removeCallbacks(restart)
+        if(scanner!=null){releaseScanner();Capture.status="Scan cancelled"}
+        super.onPause()
+    }
+    override fun onDestroy(){ui.removeCallbacksAndMessages(null);portraitWorker?.close();releaseScanner();super.onDestroy()}
 }

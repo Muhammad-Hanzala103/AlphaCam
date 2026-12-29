@@ -1,4 +1,27 @@
-# AlphaCam 0.8.0
+# AlphaCam 0.9.0
+
+## Live studio
+
+Install both 0.9 apps together. Update Windows first. Previous phones can still stream to the receiver, but the new phone protocol needs an updated PC. Begin a paired stream. In Android Settings tap **Live filters and recording**. In Windows Settings use **Background**, **Video filters**, **Voice rack** or **Recording**. Changes in these sections apply immediately. Windows sends the current settings when the phone connects and confirms changes from either screen. The studio resets when the PC app exits. File selection and recording permission stay on Windows.
+
+| Section | What to try |
+| --- | --- |
+| Background | Choose portrait blur, removal onto green for OBS, a solid color, a photo, or a looping MP4 or MOV clip. Select the file on Windows first. Use green, blue, another key color or luma with edge softness and threshold controls. Choose a replacement under Key fill. |
+| Portrait AI | Select PC or Phone for the person mask. Keep the phone preview open for Phone mode. Windows takes over if masks stop arriving. Face light lifts the detected subject, favoring warm skin tones. It does not track individual faces. |
+| Video filters | Try the phone camera looks and exposure steps on supported lenses. The phone returns supported settings and disables these controls during constrained high speed capture. Adjust exposure, gamma, contrast, color, sharpness, zoom, pan, mirror, framing and scroll in the receiver. Choose a PNG, BMP or JPEG for a luma mask or overlay. |
+| Tone | Try film, contrast or shadow lift. Import a 1D .cube file for a luminance curve. The curve averages RGB channels and replaces exposure and gamma adjustments. 3D LUTs and OBS plugin binaries are unsupported. |
+| Voice rack | Start with Original, Podcast, Clear calls or Warm studio. Adjust gain, high pass, three band EQ, de esser, gate, expander, compression, attack, release, polarity, limiter and pause noise reduction. Gate and expander switch off at the minimum. Microphone mute and cable routing are separate. |
+| Sync | Render delay buffers up to 200 ms with a 32 MiB queue cap. Recording audio offset delays recorded audio. Stop recording before rotating the phone or changing stream format. |
+
+The phone applies supported camera looks before encoding. Portrait AI can run on either device. Composition, tone processing and the voice rack run on Windows. The phone preview does not display the complete composite. An unfiltered image can cross the paired link. Subject segmentation can miss edges or people. Do not rely on it for privacy. The camera uses opaque NV12, so for transparency select **Remove to green** and add a chroma key in OBS.
+
+### Record locally
+
+1. Install a Windows x64 build of [FFmpeg](https://ffmpeg.org/download.html) with DirectShow, libx264 and AAC. Make ffmpeg.exe available on PATH and reopen AlphaCam. This is also needed for looping video backgrounds. Other effects work without FFmpeg.
+2. Run Install.cmd to register both AlphaCam devices. Start the matching video and microphone inputs. Under **Recording**, choose MKV or fragmented MP4, video only, video with mic, a separate WAV alongside video, or WAV only. Select encoding rate, FPS, audio bitrate and encoder. Software AVC uses two encoding threads. NVIDIA and Intel modes require a compatible encoder and driver.
+3. Obtain consent. Press **Start recording** on Windows, or explicitly allow phone controls for this connection and press Start in the phone Record tab. Look for the recording indicator. Stop before closing the app. Check the files in **Videos / AlphaCam**. If recording fails, check device registration, FFmpeg, available space and software AVC. The WAV output is mono 24 bit PCM. Actual capture precision depends on the source.
+
+No studio media is uploaded. Local files stay in their chosen locations. Recordings contain the processed camera or microphone feed, including effects and mute. Ending the connection stops recording and clears remote recording permission. The application does not start recording on launch.
 
 ## Daily use
 
@@ -37,7 +60,7 @@ In the Windows receiver, Settings and General control the local preview rate. Ch
 
 ## Phone microphone
 
-Stop streaming before changing media. On the phone open Settings and choose Video only, Video and microphone, or Microphone only. Save, then tap Start mic or Start with mic and allow microphone access if requested. The app remembers the selected mode. Voice boost on the phone raises quiet input by up to 24 dB before encoding. Turn it off for original levels. In microphone only mode, watch the peak level on both screens while you speak. Audio uses Opus at 48 kHz with a 320 kbps mono packet budget. The app prefers the built in stereo input and mixes to mono. Actual channel routing and precision depend on Android. The live Settings panel reports the available input. No audio is stored.
+Stop streaming before changing media. On the phone open Settings and choose Video only, Video and microphone, or Microphone only. Save, then tap Start mic or Start with mic and allow microphone access if requested. The app remembers the selected mode. Voice boost on the phone raises quiet input by up to 24 dB before encoding. Turn it off for original levels. In microphone only mode, watch the peak level on both screens while you speak. Audio uses Opus at 48 kHz with a 320 kbps mono packet budget. The app prefers the built in stereo input and mixes to mono. Actual channel routing and precision depend on Android. The live Settings panel reports the available input. Audio is saved only when recording is started.
 
 In a DirectShow client choose AlphaCam Mic. It offers mono PCM at 48 kHz, with a 16 bit default for compatibility and 24 bit where the client can negotiate it. For calling apps install VB Audio Cable from its publisher, turn on Use CABLE Output for calling apps under Settings, Microphone in the Windows receiver and select CABLE Output as the microphone in the call. Leave speakers on your headphones. If the cable is installed but missing, open Windows Sound and show disabled devices in both lists. Enable CABLE Input under Playback and CABLE Output under Recording. For installed but disabled devices, the Enable call devices button attempts this repair. Save settings after enabling both devices. CABLE Input is a virtual destination used by the cable. Never select it as the speaker in a call. No sound plays through the speakers automatically. The PC audio panel has a mute switch, a level indicator and optional rumble filtering and noise reduction during pauses. Muting on Windows silences outputs. Stop on the phone to end capture.
 

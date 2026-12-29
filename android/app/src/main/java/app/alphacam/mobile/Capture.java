@@ -95,6 +95,7 @@ public class Capture extends Service {
         long focusRun;
         int w,h,requested;
         volatile boolean ready;
+        final StudioLink effects=new StudioLink();
         Range<Integer> limits;
         long sentBytes;
         int revision;
@@ -218,6 +219,11 @@ public class Capture extends Service {
                                 if(commands.readLong()!=gen)break;
                                 int height=commands.readInt(),rate=commands.readInt();
                                 int nominal=commands.readInt(),action=commands.readInt();
+                                if(action==6){
+                                    effects.receive(commands,height);
+                                    if(media!=2)handler.post(this::cameraLook);
+                                    continue;
+                                }
                                 if(action<0||action>5 || media==2)break;
                                 if(!Quality.valid(height,rate,nominal))break;
                                 if(action==0)changeQuality(height,rate,nominal);
@@ -230,6 +236,7 @@ public class Capture extends Service {
                     },"AlphaCam stop monitor").start();
                     int sequence=0;
                     while(!closed){
+                        effects.send(out);
                         if(media!=0){
                             byte[] sound=media==2?audio.poll(200,TimeUnit.MILLISECONDS):audio.poll();
                             if(sound!=null){
@@ -513,6 +520,8 @@ public class Capture extends Service {
                                 af=continuous && has(props.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES),CaptureRequest.CONTROL_AF_MODE_AUTO);
                             }
                             focusBuilder=req;
+                            appliedLook=appliedEv=0;
+                            cameraLook();
                             hasLight=Boolean.TRUE.equals(props.get(CameraCharacteristics.FLASH_INFO_AVAILABLE));
                             Log.i("AlphaPerf","Session "+w+"x"+h+" sensor target "+sensorFps+" output target "+targetFps);
                         }
@@ -530,6 +539,29 @@ public class Capture extends Service {
             if(session instanceof CameraConstrainedHighSpeedCaptureSession fast)
                 fast.setRepeatingBurst(fast.createHighSpeedRequestList(req.build()),cb,handler);
             else session.setRepeatingRequest(req.build(),cb,handler);
+        }
+        int appliedLook,appliedEv;
+        // Apply supported Camera2 looks to preview and encoder together.
+        void cameraLook(){
+            int[] values=effects.getValues();
+            if(closed || session==null || focusBuilder==null || values==null)return;
+            int look=values[48],ev=values[49];
+            if(look==appliedLook && ev==appliedEv)return;
+            if(highSpeed || !has(props.get(CameraCharacteristics.CONTROL_AVAILABLE_EFFECTS),look))look=0;
+            Range<Integer> range=props.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE);
+            ev=highSpeed || range==null?0:range.clamp(ev);
+            if(look!=appliedLook || ev!=appliedEv){
+                try{
+                    focusBuilder.set(CaptureRequest.CONTROL_EFFECT_MODE,look);
+                    focusBuilder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,ev);
+                    repeat(focusBuilder,null);appliedLook=look;appliedEv=ev;
+                }catch(Exception e){
+                    focusBuilder.set(CaptureRequest.CONTROL_EFFECT_MODE,appliedLook);
+                    focusBuilder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,appliedEv);
+                }
+            }
+            if(values[48]!=appliedLook)effects.update(48,appliedLook);
+            if(values[49]!=appliedEv)effects.update(49,appliedEv);
         }
         void light(boolean on){
             handler.post(()->{

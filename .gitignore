@@ -44,6 +44,13 @@
 *.user
 *.log
 *.apk
+*.onnx
+android/app/src/main/assets/Onnx*.txt
+android/app/src/main/assets/NOTICES.txt
+android/app/src/main/assets/Apache.txt
+*.wav
+*.mp4
+*.mkv
 *.aab
 *.zip
 .work/
