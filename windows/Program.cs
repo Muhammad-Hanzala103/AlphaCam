@@ -8,6 +8,7 @@ using System.Diagnostics;
 namespace AlphaCam;
 
 internal static class Program {
+    internal const string ShowEventName=@"Local\AlphaCam.ShowWindow";
     [STAThread]
     static void Main(string[] args){
         ApplicationConfiguration.Initialize();
@@ -15,7 +16,15 @@ internal static class Program {
         if(!SystemInformation.HighContrast)Application.SetColorMode(SystemColorMode.Dark);
 #pragma warning restore WFO5001
         using Mutex mutex=new(true,@"Local\AlphaCam.Producer",out bool first);
-        if(!first){StudioTheme.Show("AlphaCam is already running. Check the system tray.","AlphaCam");return;}
+        if(!first){
+            try{
+                using var show=EventWaitHandle.OpenExisting(ShowEventName);
+                show.Set();
+            }catch(WaitHandleCannotBeOpenedException){
+                StudioTheme.Show("AlphaCam is already running. Check the system tray.","AlphaCam");
+            }
+            return;
+        }
         try{
             if(args.Contains("/unregister")){
                 Registration.Apply(true);
@@ -59,7 +68,11 @@ sealed partial class Studio:Form {
     Receiver? rx;
     Usb? usb;
     int epoch;
-    bool showingQR,opening,autoArmed,locked,inSettings;
+    bool showingQR,opening,autoArmed,locked,inSettings,exiting,startHidden;
+    readonly EventWaitHandle showSignal=new(false,EventResetMode.AutoReset,Program.ShowEventName);
+    RegisteredWaitHandle? showWait;
+    ToolStripMenuItem? micMenuItem;
+    ToolStripMenuItem? powerMenuItem;
     long nextScan;
     string link="";
     static Label TextLine(string text,float size,Color color,bool bold=false)=>new(){
@@ -85,6 +98,7 @@ sealed partial class Studio:Form {
         return t;
     }
     public Studio(bool autoUsb,bool autoLan,bool trayStart){
+        startHidden=trayStart;
         Text="AlphaCam   |   Camera studio";Font=StudioTheme.Face(11);StudioTheme.Dark(this);
         var appIcon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         if(appIcon!=null){Icon=appIcon;tray.Icon=appIcon;}
@@ -163,15 +177,38 @@ sealed partial class Studio:Form {
             if(StudioTheme.Show(this,"Remove the trusted phone and stop video?","Forget phone",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;
             Stop();id.Forget();Idle();
         };
-        var menu=new ContextMenuStrip{BackColor=Card,ForeColor=Ink,ShowImageMargin=false,Renderer=new DarkTray()};
-        menu.Items.Add("Show AlphaCam",null,(_,_)=>Restore());menu.Items.Add("Stop camera",null,(_,_)=>Stop());
-        menu.Items.Add("Exit",null,(_,_)=>Close());
+        var menu=new ContextMenuStrip{BackColor=Card,ForeColor=Ink,ShowImageMargin=true,Renderer=new DarkTray()};
+        menu.Items.Add("Show AlphaCam",null,(_,_)=>Restore());
+        micMenuItem=new ToolStripMenuItem("Mute phone mic on PC"){Checked=mute,CheckOnClick=false,ForeColor=Ink};
+        micMenuItem.Click+=(_,_)=>{
+            mute=!mute;
+            micMenuItem.Checked=mute;
+            try{Preferences.Save(mute,reduce,bridge,Preferences.Flag(8),limit);}catch(IOException){}
+            SyncPreferences();
+        };
+        menu.Items.Add(micMenuItem);
+        powerMenuItem=new ToolStripMenuItem("Low-power standby in tray"){Checked=true,Enabled=false,ForeColor=Quiet};
+        menu.Items.Add(powerMenuItem);
+        menu.Items.Add("Stop camera",null,(_,_)=>Stop());
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Exit",null,(_,_)=>{exiting=true;Close();});
         tray.ContextMenuStrip=menu;tray.DoubleClick+=(_,_)=>Restore();tray.Visible=true;
+        showWait=ThreadPool.RegisterWaitForSingleObject(showSignal,(_,_)=>{
+            if(!IsDisposed && IsHandleCreated)BeginInvoke(Restore);
+        },null,Timeout.Infinite,false);
         SystemEvents.SessionSwitch+=OnLock;
-        FormClosing+=(_,_)=>{SystemEvents.SessionSwitch-=OnLock;tick.Stop();Stop();tray.Visible=false;tray.Dispose();};
-        FormClosed+=(_,_)=>{id.Dispose();frames.Dispose();};
+        FormClosing+=(_,e)=>{
+            if(!exiting && e.CloseReason==CloseReason.UserClosing){
+                e.Cancel=true;
+                HideToTray();
+                return;
+            }
+            showWait?.Unregister(showSignal);
+            SystemEvents.SessionSwitch-=OnLock;tick.Stop();Stop();tray.Visible=false;tray.Dispose();
+        };
+        FormClosed+=(_,_)=>{showSignal.Dispose();id.Dispose();frames.Dispose();};
         Shown+=async(_,_)=>{
-            if(trayStart && id.Peer!=null)WindowState=FormWindowState.Minimized;
+            if(startHidden){startHidden=false;HideToTray();}
             bool discover=!autoUsb && (autoLan || (id.Peer!=null && Preferences.Flag(8)));
             autoArmed=discover;Idle();
             if(discover)await AutoOpen();
@@ -181,7 +218,22 @@ sealed partial class Studio:Form {
             if(rx==null && autoArmed && !locked && !opening && !inSettings && Environment.TickCount64>=nextScan)await AutoOpen();
             UpdateImage();
         };tick.Start();
-        Resize+=(_,_)=>SyncPreferences();
+        Resize+=(_,_)=>{
+            if(WindowState==FormWindowState.Minimized)ReleasePreviewMemory();
+            SyncPreferences();
+        };
+    }
+    void ReleasePreviewMemory(){
+        Interlocked.Exchange(ref next,null)?.Dispose();
+        if(!showingQR && view.Image!=null)SetImage(null);
+        rx?.TrimMemory();
+    }
+    void HideToTray(){
+        ReleasePreviewMemory();
+        Hide();
+        if(rx!=null){rx.PreviewEnabled=false;rx.LowPower=true;}
+        tick.Interval=500;
+        tray.Text=rx?.IsLive==true?"AlphaCam   •   Live in tray":"AlphaCam   •   Ready in tray";
     }
     sealed class DarkTray:ToolStripProfessionalRenderer {
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e){
@@ -189,7 +241,13 @@ sealed partial class Studio:Form {
             e.Graphics.FillRectangle(fill,new Rectangle(Point.Empty,e.Item.Size));
         }
     }
-    void Restore(){Show();WindowState=FormWindowState.Normal;Activate();}
+    void Restore(){
+        Show();
+        WindowState=FormWindowState.Normal;
+        if(rx!=null){rx.LowPower=false;}
+        SyncPreferences();
+        Activate();
+    }
     async Task AutoOpen(){
         nextScan=Environment.TickCount64+5000;
         await Discover(false,true);
@@ -315,9 +373,18 @@ sealed partial class Studio:Form {
         stage.Visible=b==null;
     }
     void UpdateImage(){
-        int delay=rx?.Media==2?200:rx?.IsLive==true && WindowState!=FormWindowState.Minimized && limit!=0 ? (limit>=60?15:limit>=30?30:60):220;
+        bool hidden=!Visible || WindowState==FormWindowState.Minimized;
+        if(rx!=null)rx.LowPower=hidden && studio.Status!=2;
+        int delay=hidden?700:rx?.Media==2?200:rx?.IsLive==true && limit!=0 ? (limit>=60?15:limit>=30?30:60):220;
         if(tick.Interval!=delay)tick.Interval=delay;
         if(rx==null)return;
+        if(micMenuItem!=null && micMenuItem.Checked!=mute)micMenuItem.Checked=mute;
+        if(hidden){
+            var stale=Interlocked.Exchange(ref next,null);stale?.Dispose();
+            var trayIdle=rx.IsLive?(rx.LowPower?"AlphaCam   •   Low-power on "+link:"AlphaCam   •   Live on "+link):"AlphaCam   •   Waiting in tray";
+            if(tray.Text!=trayIdle)tray.Text=trayIdle;
+            return;
+        }
         UpdateQuality();
         bool live=rx.IsLive;
         orientationButton.Enabled=live && rx.Extended && rx.Current!=null;

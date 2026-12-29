@@ -56,7 +56,10 @@ internal sealed class Receiver : IDisposable {
     public volatile bool PreviewEnabled=true;
     internal sealed record Quality(int Height,int Mbps,int Target,int Fps);
     bool fastMode;
-    public volatile bool TorchControl,Extended,Reduce=false,Bridge=false;
+    public volatile bool TorchControl,Extended,Reduce=false,Bridge=false,LowPower=false;
+    public void TrimMemory(){
+        lock(gate){Interlocked.Exchange(ref spare,null)?.Dispose();}
+    }
     bool muted;
     public bool Muted{
         get{lock(gate)return muted;}
@@ -370,7 +373,8 @@ internal sealed class Receiver : IDisposable {
             }
             if(ready){
                 var frame=active.Orient(turns);
-                frame.Buffer=mixer.Process(frame.Buffer,frame.Width,frame.Height,currentFps,adaptiveLimit);
+                if(!LowPower || Studio.Status==2)
+                    frame.Buffer=mixer.Process(frame.Buffer,frame.Width,frame.Height,currentFps,adaptiveLimit);
                 lock(gate){
                     if(stopped)return;
                     if(Studio.Width!=0 && (Studio.Width!=frame.Width || Studio.Height!=frame.Height || Studio.Fps!=currentFps))Studio.Stop();
@@ -381,7 +385,7 @@ internal sealed class Receiver : IDisposable {
                 }
                 long now=Stopwatch.GetTimestamp();
                 int previewRate=Math.Min(PreviewLimit,adaptiveLimit);
-                if(PreviewEnabled && previewRate>0 && (draw==0 || Stopwatch.GetElapsedTime(draw,now).TotalMilliseconds>=870.0/previewRate)){
+                if(!LowPower && PreviewEnabled && previewRate>0 && (draw==0 || Stopwatch.GetElapsedTime(draw,now).TotalMilliseconds>=870.0/previewRate)){
                     draw=now;
                     var img=Decoder.Preview(frame.Buffer,frame.Width,frame.Height,Interlocked.Exchange(ref spare,null));
                     lock(gate){ if(stopped){img.Dispose();return;} preview(img); }

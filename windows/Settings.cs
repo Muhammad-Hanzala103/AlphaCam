@@ -8,9 +8,12 @@ sealed partial class Studio {
     readonly Button flashButton=ActionButton("Flash off"),orientationButton=ActionButton("Orientation"),focusButton=ActionButton("Refocus"),preferences=ActionButton("Settings");
     void SyncPreferences(){
         if(rx==null)return;
+        bool hidden=!Visible || WindowState==FormWindowState.Minimized;
         rx.PreviewLimit=limit;
-        rx.PreviewEnabled=limit!=0 && WindowState!=FormWindowState.Minimized;
+        rx.PreviewEnabled=limit!=0 && !hidden;
+        rx.LowPower=hidden && studio.Status!=2;
         rx.Reduce=reduce;rx.Bridge=bridge;rx.Muted=mute;
+        if(micMenuItem!=null)micMenuItem.Checked=mute;
     }
     async Task CameraCommand(int action){
         var source=rx;
