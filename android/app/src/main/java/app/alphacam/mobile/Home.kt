@@ -59,7 +59,8 @@ class Home : ScannerActivity() {
     private var sheet:AlertDialog?=null
     private fun styleText(v:View) {
         if(v is TextView) v.typeface=when{
-            v.textSize/resources.displayMetrics.scaledDensity>=17 && v !is Button -> heading
+            v !is Button && v.textSize>=android.util.TypedValue.applyDimension(
+                android.util.TypedValue.COMPLEX_UNIT_SP,17f,resources.displayMetrics) -> heading
             v is Button -> strong
             else -> body
         }
@@ -95,7 +96,7 @@ class Home : ScannerActivity() {
     override fun onCreate(savedInstanceState:Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        window.statusBarColor=dark;window.navigationBarColor=dark
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(dark))
         if(Capture.current==null && !Capture.paused){
             val prefs=getSharedPreferences("video",0)
             Capture.mode=prefs.getInt("sendMode",0).coerceIn(0,2)
@@ -106,7 +107,15 @@ class Home : ScannerActivity() {
         lan=Capture.peer?.ip?.let{it!="127.0.0.1"}?:true
         if(Capture.peer!=null && Capture.current==null)Capture.status="Paired   •   Select your link and tap Start"
         vertical=getSharedPreferences("video",0).getBoolean("portrait",false)
-        root=LinearLayout(this).apply{setBackgroundColor(dark);setPadding(px(12),px(6),px(12),px(6))}
+        root=LinearLayout(this).apply{
+            setBackgroundColor(dark)
+            setPadding(px(12),px(6),px(12),px(6))
+            if(Build.VERSION.SDK_INT>=35)setOnApplyWindowInsetsListener{view,insets->
+                val bars=insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                view.setPadding(px(12)+bars.left,px(6)+bars.top,px(12)+bars.right,px(6)+bars.bottom)
+                insets
+            }
+        }
         stage=FrameLayout(this).apply{setBackgroundColor(Color.BLACK)}
         video=object:TextureView(this){
             private var u=.5f
@@ -131,7 +140,7 @@ class Home : ScannerActivity() {
             setBackgroundColor(dark);setPadding(px(24),px(8),px(24),px(8))
             visibility=View.GONE
         }
-        audioPanel.addView(TextView(this).apply{text="Phone microphone";textSize=23f;setTextColor(teal)})
+        audioPanel.addView(TextView(this).apply{setText(R.string.phone_microphone);textSize=23f;setTextColor(teal)})
         meter=ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal).apply{
             max=72;progressTintList=android.content.res.ColorStateList.valueOf(teal)
             contentDescription="Microphone peak level"
@@ -291,7 +300,7 @@ class Home : ScannerActivity() {
                 fun show(v:Int){
                     val value=options?.getOrNull(v)?:if(d.max==1 && d.min==0)if(v==1)"On" else "Off"
                         else if(v== -80 && (i==21 || i==22))"Off" else v.toString()
-                    label.text="${d.label}    $value"
+                    label.text=getString(R.string.dial_value,d.label,value)
                 }
                 var dragging=false
                 slider.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
@@ -323,12 +332,13 @@ class Home : ScannerActivity() {
                 if(Capture.current?.effects!==link){dialog.dismiss();return}
                 val v=link.values
                 if(v!=null && v!==last){last=v;update.forEach{it(v)}}
-                message.text=when(link.recording){
-                    2->"Recording on PC"
-                    3->"Recording failed. Check Windows Settings."
-                    1->"Phone recording controls enabled"
-                    else->"Recording controls locked on PC"
-                }+"\nChanges are live. Choose files on PC. Phone AI needs the preview open."
+                val state=when(link.recording){
+                    2->R.string.record_active
+                    3->R.string.record_failed
+                    1->R.string.record_allowed
+                    else->R.string.record_locked
+                }
+                message.text=getString(R.string.studio_status,getString(state))
                 ui.postDelayed(this,300)
             }
         }
@@ -377,7 +387,7 @@ class Home : ScannerActivity() {
         box.addView(send)
         textLine(if(active!=null)"Stop streaming to change the microphone. "+(active.voice?.source?:"")
             else "Your choice is saved. The mic only starts when you tap Start mic or Start with mic.")
-        val boost=CheckBox(this).apply{text="Voice boost on phone (up to 24 dB)";isChecked=Capture.boost;minHeight=px(48)}
+        val boost=CheckBox(this).apply{setText(R.string.voice_boost);isChecked=Capture.boost;minHeight=px(48)}
         box.addView(boost)
         textLine("48 kHz mono   /   Opus 320 kbps\nRequests a 24 bit stereo input. Uses the format available on this phone. Noise reduction is on Windows.")
         textLine("Camera",true)
@@ -390,8 +400,8 @@ class Home : ScannerActivity() {
         textLine("Startup and power",true)
         attach(dim)
         attach(detail)
-        val prefer=CheckBox(this).apply{text="Prefer WiFi when opening AlphaCam";isChecked=prefs.getBoolean("preferWifi",true);minHeight=px(48)}
-        val dimStart=CheckBox(this).apply{text="Dim the screen during streaming";isChecked=prefs.getBoolean("dimStart",false);minHeight=px(48)}
+        val prefer=CheckBox(this).apply{setText(R.string.prefer_wifi);isChecked=prefs.getBoolean("preferWifi",true);minHeight=px(48)}
+        val dimStart=CheckBox(this).apply{setText(R.string.dim_screen);isChecked=prefs.getBoolean("dimStart",false);minHeight=px(48)}
         box.addView(prefer);box.addView(dimStart)
         textLine("On your PC enable automatic discovery in Settings. The phone stays in control of Start and Stop.")
         attach(forget)
@@ -418,9 +428,9 @@ class Home : ScannerActivity() {
         }
         sizes.addView(option(720));sizes.addView(option(1080))
         val rates=RadioGroup(this).apply{orientation=RadioGroup.HORIZONTAL}
-        for(f in intArrayOf(30,60))rates.addView(RadioButton(this).apply{id=f;text="$f FPS";textSize=15f})
+        for(f in intArrayOf(30,60))rates.addView(RadioButton(this).apply{id=f;text=getString(R.string.fps,f);textSize=15f})
         rates.check(Quality.fps(this,isUsb))
-        val auto=CheckBox(this).apply{text="Auto bitrate";textSize=15f}
+        val auto=CheckBox(this).apply{setText(R.string.auto_bitrate);textSize=15f}
         val value=TextView(this).apply{setTextColor(teal);textSize=17f}
         val slider=SeekBar(this).apply{min=2;max=40;keyProgressIncrement=1;contentDescription="Video bitrate in megabits per second"}
         val hint=TextView(this).apply{setTextColor(Color.LTGRAY);textSize=13f}
@@ -429,11 +439,12 @@ class Home : ScannerActivity() {
             val height=sizes.checkedRadioButtonId
             val suggested=StreamPolicy.target(height,if(isUsb)1 else 0,0,0,0,rates.checkedRadioButtonId)/1000000.0
             slider.isEnabled=!auto.isChecked
-            value.text=if(auto.isChecked)"Auto   •   "+suggested+" Mbps" else "Target   •   "+slider.progress+" Mbps"
+            value.text=if(auto.isChecked)getString(R.string.auto_mbps,suggested)
+                else getString(R.string.target_mbps,slider.progress)
             val longSide=height*16/9
-            hint.text=(if(vertical)"$height × $longSide" else "$longSide × $height")+"   /   "+rates.checkedRadioButtonId+" FPS\n"+
-                if(rates.checkedRadioButtonId==60)"Use bright light. Actual FPS is shown during streaming."
-                else "30 FPS allows longer exposures in low light."
+            val fps=rates.checkedRadioButtonId
+            hint.text=getString(R.string.quality_hint,if(vertical)height else longSide,
+                if(vertical)longSide else height,fps,getString(if(fps==60)R.string.high_speed_hint else R.string.low_light_hint))
         }
         fun load(height:Int){
             val saved=Quality.rate(this,isUsb,height)
@@ -538,7 +549,7 @@ class Home : ScannerActivity() {
             val battery=getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
             val heat=if(Build.VERSION.SDK_INT>=29)getSystemService(PowerManager::class.java).currentThermalStatus.coerceIn(0,6) else -1
             val thermal=listOf("Normal","Light","Warm","Hot","Critical","Emergency","Shutdown").getOrElse(heat){"Temperature unavailable"}
-            detail.text=(if(Capture.front)"Front" else "Rear")+"    /    "+battery+"%    /    "+thermal
+            detail.text=getString(R.string.status_detail,getString(if(Capture.front)R.string.front else R.string.rear),battery,thermal)
             video.alpha=if((live&&Capture.mode!=2)||scanning)1f else 0f
             video.keepScreenOn=live||scanning
             ui.postDelayed(this,350)
@@ -554,6 +565,10 @@ class Home : ScannerActivity() {
         }
         if(op==2){scan();return}
         if(Capture.peer==null){Capture.status="Scan the PC QR first";return}
+        if(Build.VERSION.SDK_INT>=37 && lan &&
+            checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK)!=PackageManager.PERMISSION_GRANTED){
+            requestPermissions(arrayOf(Manifest.permission.ACCESS_LOCAL_NETWORK),5);return
+        }
         if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED && !getPreferences(0).getBoolean("asked",false)){
             getPreferences(0).edit().putBoolean("asked",true).apply()
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),3);return
@@ -563,7 +578,11 @@ class Home : ScannerActivity() {
     override fun onRequestPermissionsResult(code:Int,names:Array<out String>,grants:IntArray){
         super.onRequestPermissionsResult(code,names,grants)
         if(code==3 || grants.firstOrNull()==PackageManager.PERMISSION_GRANTED)request(if(code==2)2 else 1)
-        else Capture.status=if(code==4)"Allow microphone access or choose video only" else "Allow Camera in app permissions"
+        else Capture.status=when(code){
+            5->getString(R.string.network_denied)
+            4->"Allow microphone access or choose video only"
+            else->"Allow Camera in app permissions"
+        }
     }
     private fun manual(){
         if(Capture.peer!=null){Capture.status="Already paired. Select USB or WiFi.";return}

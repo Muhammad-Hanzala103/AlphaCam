@@ -156,11 +156,13 @@ internal sealed class Receiver : IDisposable {
     }
     static uint Ip(IPAddress a)=>System.Buffers.Binary.BinaryPrimitives.ReadUInt32BigEndian(a.GetAddressBytes());
     public static bool Within(IPAddress ip,IPAddress local,IPAddress mask)=>
-        ip.AddressFamily==AddressFamily.InterNetwork && ip!=local && !IPAddress.IsLoopback(ip) &&
+        ip.AddressFamily==AddressFamily.InterNetwork && !ip.Equals(local) && !IPAddress.IsLoopback(ip) &&
         ((Ip(local)^Ip(ip))&Ip(mask))==0 && (Ip(ip)&~Ip(mask))!=0 && (Ip(ip)&~Ip(mask))!=~Ip(mask);
+    IPAddress? lastPhone;
     int attempts;
     IPAddress? FindPhone(){
-        if(target!=null && (mask==null || attempts++%3!=2))return target;
+        var preferred=target??lastPhone;
+        if(preferred!=null && (mask==null || attempts++%3!=2))return preferred;
         if(mask==null)return null;
         using var udp=new UdpClient(new IPEndPoint(local,0));
         udp.EnableBroadcast=true;
@@ -183,7 +185,7 @@ internal sealed class Receiver : IDisposable {
                 if(remote!=null && mask!=null && Within(remote,local,mask)){
                     var c=new TcpClient(new IPEndPoint(local,0));
                     try{
-                        using var timeout=new CancellationTokenSource(1400);
+                        using var timeout=new CancellationTokenSource(2000);
                         c.ConnectAsync(remote,Port,timeout.Token).AsTask().GetAwaiter().GetResult();
                         return c;
                     }catch{c.Dispose();throw;}
@@ -200,7 +202,19 @@ internal sealed class Receiver : IDisposable {
                 lock(gate){if(stopped)return;client=c;}
                 c.NoDelay=true;
                 c.ReceiveTimeout=8000;c.SendTimeout=3000;
-                using var tls=new SslStream(c.GetStream(),false);
+                var transport=c.GetStream();
+                // Older clients begin with a TLS ClientHello. Updated clients
+                // request the public certificate to initialize Android's trust store.
+                byte[] marker=new byte[4];
+                if(c.Client.Receive(marker,0,1,SocketFlags.Peek)!=1)throw new EndOfStreamException();
+                if(marker[0]=='A'){
+                    transport.ReadExactly(marker);
+                    if(!marker.AsSpan().SequenceEqual("ACP1"u8))throw new InvalidDataException("Invalid certificate request");
+                    byte[] certificate=id.Certificate.RawData;
+                    BinaryPrimitives.WriteInt32BigEndian(marker,certificate.Length);
+                    transport.Write(marker);transport.Write(certificate);
+                }
+                using var tls=new SslStream(transport,false);
                 tls.AuthenticateAsServer(id.Certificate,false,SslProtocols.Tls12|SslProtocols.Tls13,false);
                 byte[] hello=new byte[69];
                 tls.ReadExactly(hello);
@@ -229,6 +243,7 @@ internal sealed class Receiver : IDisposable {
                 byte[] g=RandomNumberGenerator.GetBytes(8);
                 tls.WriteByte(1);tls.Write(g);
                 Connected=true;
+                if(listener==null && c.Client.RemoteEndPoint is IPEndPoint ep)lastPhone=ep.Address;
                 report("Phone trusted   •   Waiting for camera");
                 lock(gate){fastMode=fast;sessionId=Wire.Long(g,0);channel=controls?tls:null;}
                 sync=modernStudio;SyncStudio();
@@ -236,6 +251,8 @@ internal sealed class Receiver : IDisposable {
             }catch(Exception e) when(!stopped){
                 report(e is InvalidDataException?e.Message:
                     e is System.Runtime.InteropServices.COMException ? $"Decoder error  {e.HResult:X8}. Try 720p." :
+                    e is AuthenticationException ? "TLS handshake failed. Update both apps to 0.9.1 or re-pair." :
+                    e is EndOfStreamException ? "Phone closed connection. Check pairing and restart on the phone." :
                     "Waiting for phone   •   Start again on the phone");
             }catch(Exception) when(stopped){return;}
             finally{

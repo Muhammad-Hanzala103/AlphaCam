@@ -84,40 +84,58 @@ final class Pairing {
     }
     static String wifi(){
         try{
+            String fallback="";
             for(NetworkInterface nic:java.util.Collections.list(NetworkInterface.getNetworkInterfaces())){
-                if(!nic.isUp()||!nic.getName().startsWith("wlan"))continue;
-                for(InetAddress addr:java.util.Collections.list(nic.getInetAddresses()))
-                    if(addr instanceof Inet4Address && addr.isSiteLocalAddress())return addr.getHostAddress();
+                if(!nic.isUp() || nic.isLoopback())continue;
+                for(InetAddress addr:java.util.Collections.list(nic.getInetAddresses())){
+                    if(addr instanceof Inet4Address && addr.isSiteLocalAddress()){
+                        if(nic.getName().startsWith("wlan"))return addr.getHostAddress();
+                        if(fallback.isEmpty())fallback=addr.getHostAddress();
+                    }
+                }
             }
+            return fallback;
         }catch(Exception ignored){}
         return "";
     }
-    SSLSocket open(Socket accepted)throws Exception{
+    SSLSocket open(Socket connection)throws Exception{
+        if(!connection.isConnected())connection.connect(new InetSocketAddress(address(ip),PORT),4500);
+        connection.setSoTimeout(8000);
+        // Request only the public certificate. Never send identity or media before TLS.
+        DataOutputStream request=new DataOutputStream(connection.getOutputStream());
+        request.writeBytes("ACP1");request.flush();
+        DataInputStream reply=new DataInputStream(connection.getInputStream());
+        int length;
+        try{length=reply.readInt();}
+        catch(EOFException e){throw new SSLHandshakeException("Update Windows AlphaCam to 0.9.1");}
+        if(length<128 || length>8192)throw new SSLHandshakeException("Update Windows AlphaCam to 0.9.1");
+        byte[] encoded=new byte[length];reply.readFully(encoded);
+        String fingerprint=hex(MessageDigest.getInstance("SHA-256").digest(encoded));
+        if(!fingerprint.startsWith(pin))throw new SSLHandshakeException("Different PC");
+        X509Certificate cert=(X509Certificate)CertificateFactory.getInstance("X.509")
+            .generateCertificate(new ByteArrayInputStream(encoded));
+        cert.checkValidity();
+        cert.verify(cert.getPublicKey());
+        if(!Arrays.equals(encoded,cert.getEncoded()))throw new SSLHandshakeException("Invalid certificate");
+        KeyStore trusted=KeyStore.getInstance(KeyStore.getDefaultType());
+        trusted.load(null,null);
+        trusted.setCertificateEntry("AlphaCam",cert);
+        TrustManagerFactory factory=TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+        factory.init(trusted);
         SSLContext ctx=SSLContext.getInstance("TLS");
-        ctx.init(null,new TrustManager[]{new X509TrustManager(){
-            public void checkClientTrusted(X509Certificate[] cert,String type)throws CertificateException{throw new CertificateException();}
-            public void checkServerTrusted(X509Certificate[] chain,String type)throws CertificateException{
-                if(chain==null || chain.length==0)throw new CertificateException();
-                chain[0].checkValidity();
-                try{
-                    String actual=hex(MessageDigest.getInstance("SHA-256").digest(chain[0].getEncoded()));
-                    if(!actual.startsWith(pin))throw new CertificateException("Different PC");
-                    pin=actual;
-                }catch(NoSuchAlgorithmException e){throw new CertificateException(e);}
-            }
-            public X509Certificate[] getAcceptedIssuers(){return new X509Certificate[0];}
-        }},null);
-        SSLSocket s=accepted==null?(SSLSocket)ctx.getSocketFactory().createSocket():
-            (SSLSocket)ctx.getSocketFactory().createSocket(accepted,"AlphaCam",PORT,true);
+        ctx.init(null,factory.getTrustManagers(),null);
+        SSLSocket s=(SSLSocket)ctx.getSocketFactory().createSocket(connection,"AlphaCam",PORT,true);
         s.setUseClientMode(true);
         s.setEnabledProtocols(Arrays.asList(s.getSupportedProtocols()).contains("TLSv1.3")?
             new String[]{"TLSv1.3","TLSv1.2"}:new String[]{"TLSv1.2"});
         s.setTcpNoDelay(true);s.setSoTimeout(10000);
+        s.startHandshake();
+        if(!MessageDigest.isEqual(encoded,s.getSession().getPeerCertificates()[0].getEncoded()))
+            throw new SSLHandshakeException("PC certificate changed");
+        pin=fingerprint;
         return s;
     }
     long authenticate(SSLSocket s,Context ctx)throws Exception{
-        if(!s.isConnected())s.connect(new InetSocketAddress(address(ip),PORT),4500);
-        s.startHandshake();
         s.setSoTimeout(mode==2?45000:8000);
         DataOutputStream out=new DataOutputStream(s.getOutputStream());
         out.writeBytes("AC07");out.writeByte(mode);out.write(invite);out.write(secret);out.flush();

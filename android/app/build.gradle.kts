@@ -1,13 +1,13 @@
-plugins { id("com.android.application") version "9.4.1" }
+plugins { id("com.android.application") version "9.5.3" }
 android {
     namespace = "app.alphacam.mobile"
     compileSdk { version = release(37) }
     defaultConfig {
         applicationId = "app.alphacam.mobile"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 10
-        versionName = "0.9.0"
+        targetSdk = 37
+        versionCode = 11
+        versionName = "0.9.1"
     }
     packaging { jniLibs { useLegacyPackaging = true } }
     compileOptions {
@@ -16,6 +16,6 @@ android {
     }
 }
 dependencies {
-    implementation("com.google.zxing:core:3.5.3")
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.24.3")
+    implementation("com.google.zxing:core:3.6.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.32.0")
 }

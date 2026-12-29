@@ -50,6 +50,16 @@ using var rx=new Receiver(IPAddress.Loopback,id,store,Console.WriteLine,_=>false
 var secret=RandomNumberGenerator.GetBytes(32);
 SslStream Start(byte[] invite,byte[] key,bool v2=false){
     var socket=new TcpClient("127.0.0.1",Receiver.Port);
+    if(args.Contains("studio")){
+        socket.ReceiveTimeout=4000;
+        var raw=socket.GetStream();
+        raw.Write("ACP1"u8);
+        byte[] length=new byte[4];raw.ReadExactly(length);
+        int n=Wire.Int(length,0);
+        Check(n>=128 && n<=8192,"bounded public certificate");
+        byte[] cert=new byte[n];raw.ReadExactly(cert);
+        Check(Convert.ToHexString(SHA256.HashData(cert))==id.Pin,"discovered certificate matches paired fingerprint");
+    }
     var stream=new SslStream(socket.GetStream(),false,(_,cert,_,_)=>cert?.GetCertHashString(HashAlgorithmName.SHA256)==id.Pin);
     stream.ReadTimeout=4000;
     stream.AuthenticateAsClient("AlphaCam",null,args.Contains("tls12")?SslProtocols.Tls12:SslProtocols.Tls12|SslProtocols.Tls13,false);

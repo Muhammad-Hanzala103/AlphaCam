@@ -4,7 +4,7 @@ Use an Android phone as a webcam or microphone on a Windows PC. Connect over you
 
 **[Download for Android](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/latest/download/AlphaCam.apk)** · **[Download for Windows](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/latest/download/AlphaCamWindows.zip)** · [Release notes and checksums](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/latest)
 
-**[v0.9.0](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/tag/v0.9.0)** · **Android 8+** · **Windows x64** · **Kotlin and Rust** · **[MIT](LICENSE)**
+**[v0.9.1](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/tag/v0.9.1)** · **Android 8+** · **Windows x64** · **Kotlin and Rust** · **[MIT](LICENSE)**
 
 [Setup](#install-and-pair) · [Studio](#live-studio) · [Recording](#record-locally) · [Camera](#camera-controls) · [Microphone](#microphone) · [Troubleshooting](#connection-help) · [Architecture](#architecture) · [Tests](#verification-and-limits) · [Contributing](#contributing)
 
@@ -34,7 +34,7 @@ No development SDK is required to use WiFi. Available frame rates, lens controls
 
 ## Live studio
 
-Install both 0.9 apps together. Update Windows first. Previous phones can still stream to the receiver, but the new phone protocol needs an updated PC. Begin a paired stream. In Android Settings tap **Live filters and recording**. In Windows Settings use **Background**, **Video filters**, **Voice rack** or **Recording**. Changes in these sections apply immediately. Windows sends the current settings when the phone connects and confirms changes from either screen. The studio resets when the PC app exits. File selection and recording permission stay on Windows.
+Install Windows 0.9.1 first, then Android 0.9.1. Older phones can still stream to this Windows receiver. The updated phone requires the new receiver to verify its certificate before pairing. Existing trusted pairs keep their credentials. On Android 17 or later allow local network access for WiFi. USB remains available without this permission. Begin a paired stream. In Android Settings tap **Live filters and recording**. In Windows Settings use **Background**, **Video filters**, **Voice rack** or **Recording**. Changes in these sections apply immediately. Windows sends the current settings when the phone connects and confirms changes from either screen. The studio resets when the PC app exits. File selection and recording permission stay on Windows.
 
 | Section | What to try |
 | --- | --- |
@@ -133,6 +133,7 @@ See [BUILD.md](BUILD.md) for SDKs, dependencies, compilation, packaging and gene
 
 ## Versions and next steps
 
+* **0.9.1** targets Android 17, adds explicit backup exclusions, uses the Android platform trust manager with a verified PC certificate, formats camera status with Android resources, and fixes connection and discovery reliability (Android multicast discovery lock and socket reuse on retries, Windows auto-discovery no longer clears manual IP/route selection while Settings is open, session phone-IP caching, clearer TLS/version mismatch errors, and non-throwing video queue offers).
 * **0.9.0** adds live studio controls, local portrait masks, voice presets, camera effects and optional recording. The mask model loads only when selected. Camera cadence is requested independently of mask updates. Integration checks use simulated phones. Device validation is still needed.
 * **0.8.0** brings grouped settings, a dark Windows title bar, voice boost, cable diagnostics, bounded WiFi video recovery and the Rust desktop library.
 * **0.7.0** introduced the public Android and Windows downloads, camera light control and 60 FPS settings.

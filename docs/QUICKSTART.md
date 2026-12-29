@@ -1,8 +1,8 @@
-# AlphaCam 0.9.0
+# AlphaCam 0.9.1
 
 ## Live studio
 
-Install both 0.9 apps together. Update Windows first. Previous phones can still stream to the receiver, but the new phone protocol needs an updated PC. Begin a paired stream. In Android Settings tap **Live filters and recording**. In Windows Settings use **Background**, **Video filters**, **Voice rack** or **Recording**. Changes in these sections apply immediately. Windows sends the current settings when the phone connects and confirms changes from either screen. The studio resets when the PC app exits. File selection and recording permission stay on Windows.
+Install Windows 0.9.1 first, then Android 0.9.1. Older phones can still stream to this Windows receiver. The updated phone requires the new receiver to verify its certificate before pairing. Existing trusted pairs keep their credentials. On Android 17 or later allow local network access for WiFi. USB remains available without this permission. Begin a paired stream. In Android Settings tap **Live filters and recording**. In Windows Settings use **Background**, **Video filters**, **Voice rack** or **Recording**. Changes in these sections apply immediately. Windows sends the current settings when the phone connects and confirms changes from either screen. The studio resets when the PC app exits. File selection and recording permission stay on Windows.
 
 | Section | What to try |
 | --- | --- |

@@ -59,7 +59,7 @@ sealed partial class Studio:Form {
     Receiver? rx;
     Usb? usb;
     int epoch;
-    bool showingQR,opening,autoArmed,locked;
+    bool showingQR,opening,autoArmed,locked,inSettings;
     long nextScan;
     string link="";
     static Label TextLine(string text,float size,Color color,bool bold=false)=>new(){
@@ -176,7 +176,7 @@ sealed partial class Studio:Form {
             else await Discover(autoUsb);
         };
         tick.Tick+=async(_,_)=>{
-            if(rx==null && autoArmed && !locked && !opening && Environment.TickCount64>=nextScan)await AutoOpen();
+            if(rx==null && autoArmed && !locked && !opening && !inSettings && Environment.TickCount64>=nextScan)await AutoOpen();
             UpdateImage();
         };tick.Start();
         Resize+=(_,_)=>SyncPreferences();
@@ -191,7 +191,7 @@ sealed partial class Studio:Form {
     async Task AutoOpen(){
         nextScan=Environment.TickCount64+5000;
         await Discover(false,true);
-        if(!autoArmed || locked || IsDisposed || rx!=null)return;
+        if(!autoArmed || locked || inSettings || IsDisposed || rx!=null)return;
         var nic=routes.Items.Cast<Route>().FirstOrDefault(r=>r.Serial==null);
         if(nic!=null){routes.SelectedItem=nic;await Open();}
         else state.Text="Waiting for a local network";
@@ -239,6 +239,8 @@ sealed partial class Studio:Form {
     }
     async Task Discover(bool auto,bool lanOnly=false){
         connect.Enabled=refresh.Enabled=false;
+        var prevRoute=routes.SelectedItem as Route;
+        string prevIp=phoneAddress.Text;
         routes.Items.Clear();
         List<(string id,string state)> devices=[];
         try{if(!lanOnly)devices=await Task.Run(Usb.Devices);}
@@ -248,7 +250,6 @@ sealed partial class Studio:Form {
             routes.Items.Add(new Route(devices.Count==1?"USB   /   Android phone":"USB   /   "+d.id,IPAddress.Loopback,d.id));
         if(devices.Any(d=>d.state!="device"))status.Text="Unlock the phone, allow USB debugging, then refresh.";
         if(devices.Count==0&&!lanOnly)status.Text="No USB phone found. Check the cable or select a WiFi address.";
-        phoneAddress.Text="";
         if(IsDisposed)return;
         foreach(var nic in NetworkInterface.GetAllNetworkInterfaces().Where(n=>n.OperationalStatus==OperationalStatus.Up && n.NetworkInterfaceType is NetworkInterfaceType.Ethernet or NetworkInterfaceType.Wireless80211).OrderByDescending(n=>n.GetIPProperties().GatewayAddresses.Any(g=>g.Address.AddressFamily==AddressFamily.InterNetwork)).ThenByDescending(n=>n.NetworkInterfaceType==NetworkInterfaceType.Ethernet)){
             foreach(var entry in nic.GetIPProperties().UnicastAddresses.Where(a=>a.Address.AddressFamily==AddressFamily.InterNetwork)){
@@ -257,7 +258,15 @@ sealed partial class Studio:Form {
                     routes.Items.Add(new Route((nic.NetworkInterfaceType==NetworkInterfaceType.Ethernet?"Ethernet":"WiFi")+"   /   "+entry.Address,entry.Address,null,entry.IPv4Mask));
             }
         }
-        if(routes.Items.Count>0 && devices.Count<2)routes.SelectedIndex=0;
+        if(routes.Items.Count>0){
+            var match=prevRoute==null?null:routes.Items.Cast<Route>().FirstOrDefault(r=>
+                prevRoute.Serial!=null?r.Serial==prevRoute.Serial:r.Serial==null && r.Address.Equals(prevRoute.Address));
+            if(match!=null)routes.SelectedItem=match;
+            else if(devices.Count<2)routes.SelectedIndex=0;
+        }
+        if(!lanOnly && prevRoute!=null && routes.SelectedItem is Route {Serial:null} && prevRoute.Serial==null)
+            phoneAddress.Text=prevIp;
+        else if(lanOnly)phoneAddress.Text=prevIp;
         refresh.Enabled=true;connect.Enabled=routes.Items.Count>0;
         if(auto && devices.Count==1 && routes.SelectedItem is Route {Serial:not null})await Open();
     }

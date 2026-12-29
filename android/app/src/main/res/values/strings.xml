@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">AlphaCam</string>
+    <string name="phone_microphone">Phone microphone</string>
+    <string name="dial_value">%1$s    %2$s</string>
+    <string name="record_active">Recording on PC</string>
+    <string name="record_failed">Recording failed. Check Windows Settings.</string>
+    <string name="record_allowed">Phone recording controls enabled</string>
+    <string name="record_locked">Recording controls locked on PC</string>
+    <string name="studio_status">%1$s\nChanges are live. Choose files on PC. Phone AI needs the preview open.</string>
+    <string name="voice_boost">Voice boost on phone (up to 24 dB)</string>
+    <string name="prefer_wifi">Prefer WiFi when opening AlphaCam</string>
+    <string name="dim_screen">Dim the screen during streaming</string>
+    <string name="fps">%1$d FPS</string>
+    <string name="auto_bitrate">Auto bitrate</string>
+    <string name="auto_mbps">Auto   •   %1$.1f Mbps</string>
+    <string name="target_mbps">Target   •   %1$d Mbps</string>
+    <string name="quality_hint">%1$d × %2$d   /   %3$d FPS\n%4$s</string>
+    <string name="high_speed_hint">Use bright light. Actual FPS is shown during streaming.</string>
+    <string name="low_light_hint">30 FPS allows longer exposures in low light.</string>
+    <string name="status_detail">%1$s    /    %2$d%%    /    %3$s</string>
+    <string name="front">Front</string>
+    <string name="rear">Rear</string>
+    <string name="network_denied">Allow local network access for WiFi or choose USB.</string>
+</resources>

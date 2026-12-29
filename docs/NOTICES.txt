@@ -1,4 +1,4 @@
-AlphaCam 0.9.0
+AlphaCam 0.9.1
 
 ONNX Runtime from Microsoft is licensed under the MIT License. See OnnxLicense.txt and OnnxNotices.txt.
 The MediaPipe Selfie Segmentation model from Google, converted by ONNX Community, is provided under Apache License 2.0. See Apache.txt.
@@ -13,7 +13,7 @@ NAudio Core and WinMM 2.2.1. Copyright © Mark Heath 2023. The MIT license below
 
 The Windows camera component adapts the DirectShow filter by rsxcore, PhoneCam revision 563daa5db6fdba400041f6c2753dfd5505933187. The complete MIT license is in Windows/PhoneCam.LICENSE.txt.
 
-ZXing Core 3.5.3 is provided under the Apache License 2.0. Copyright ZXing authors.
+ZXing Core 3.6.0 is provided under the Apache License 2.0. Copyright ZXing authors.
 Kotlin standard library 2.2.10 is provided under the Apache License 2.0. Copyright JetBrains and Kotlin contributors.
 See Apache.txt for the license terms. See LLVM.txt for compiler runtime notices.
 Android platform tools, OBS, VCam, and FFmpeg are not bundled.
@@ -41,4 +41,3 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
-

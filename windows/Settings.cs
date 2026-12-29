@@ -157,11 +157,13 @@ sealed partial class Studio {
             if(tab==3){
                 var status=Note(page,"Ready");status.ForeColor=Teal;
                 var allow=Toggle(page,"Allow phone recording controls until disconnect",studio.Remote);
-                allow.CheckedChanged+=(_,_)=>{studio.Remote=allow.Checked;studio.Notify();};
+                bool syncingAllow=false;
+                allow.CheckedChanged+=(_,_)=>{if(!syncingAllow){studio.Remote=allow.Checked;studio.Notify();}};
                 Tool("Start recording",()=>{if(rx!=null)studio.Record(true,rx);else studio.RecordNote="Start the receiver first.";});
                 Tool("Stop recording",()=>studio.Stop());
                 refreshers.Add(()=>{
-                    allow.Enabled=rx?.IsLive==true;allow.Checked=studio.Remote;
+                    allow.Enabled=rx?.IsLive==true;
+                    if(allow.Checked!=studio.Remote){syncingAllow=true;allow.Checked=studio.Remote;syncingAllow=false;}
                     status.Text=studio.RecordNote.Length==0?"Ready":studio.RecordNote;
                 });
             }
@@ -236,8 +238,9 @@ sealed partial class Studio {
         save.DialogResult=DialogResult.OK;cancel.DialogResult=DialogResult.Cancel;
         root.Controls.Add(buttons,0,1);form.CancelButton=cancel;form.AcceptButton=save;
         DialogResult result;
+        inSettings=true;
         try{result=form.ShowDialog(this);}
-        finally{refreshSound.Stop();foreach(var c in shared)c.Parent?.Controls.Remove(c);}
+        finally{inSettings=false;refreshSound.Stop();foreach(var c in shared)c.Parent?.Controls.Remove(c);}
         if(result!=DialogResult.OK)return;
         try{
             int fps=new[]{0,15,30,60}[frames.SelectedIndex];

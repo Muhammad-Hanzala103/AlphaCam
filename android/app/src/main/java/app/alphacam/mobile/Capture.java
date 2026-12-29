@@ -26,6 +26,7 @@ public class Capture extends Service {
     static volatile boolean front,portrait;
     static volatile boolean paused,visible;
     private android.net.wifi.WifiManager.WifiLock radio;
+    private android.net.wifi.WifiManager.MulticastLock multicast;
     private int retries;
 
     private void keepWifiResponsive(){
@@ -36,7 +37,25 @@ public class Capture extends Service {
             radio.acquire();
         }catch(RuntimeException unavailable){radio=null;}
     }
+    private void acquireMulticast(){
+        if(multicast!=null)return;
+        try{
+            android.net.wifi.WifiManager manager=getApplicationContext().getSystemService(android.net.wifi.WifiManager.class);
+            if(manager==null)return;
+            android.net.wifi.WifiManager.MulticastLock lock=manager.createMulticastLock("AlphaCam:discover");
+            lock.setReferenceCounted(false);
+            lock.acquire();
+            multicast=lock;
+        }catch(RuntimeException unavailable){multicast=null;}
+    }
+    private void releaseMulticast(){
+        if(multicast!=null){
+            try{if(multicast.isHeld())multicast.release();}catch(RuntimeException ignored){}
+            multicast=null;
+        }
+    }
     private void releaseWifi(){
+        releaseMulticast();
         if(radio!=null){
             try{if(radio.isHeld())radio.release();}catch(RuntimeException ignored){}
             radio=null;
@@ -113,7 +132,7 @@ public class Capture extends Service {
         final HandlerThread thread=new HandlerThread("AlphaCam capture");
         final Handler handler;
         volatile boolean closed;
-        volatile SSLSocket socket;
+        volatile Socket socket;
         volatile ServerSocket inbound;
         volatile DatagramSocket discovery;
         final boolean usb;
@@ -129,32 +148,43 @@ public class Capture extends Service {
         Socket awaitDesktop()throws Exception{
             String local=Pairing.wifi();
             if(local.isEmpty())throw new IOException("WiFi is off");
-            status="WiFi   •   Phone IP   "+local;
+            status="WiFi   •   Phone IP   "+local+"\nWaiting for Windows receiver…";
             ServerSocket listener=new ServerSocket();
             inbound=listener;
+            acquireMulticast();
             try{
                 listener.setReuseAddress(true);
-                listener.bind(new InetSocketAddress(Pairing.address(local),Pairing.PORT),1);
-                listener.setSoTimeout(30000);
+                listener.bind(new InetSocketAddress(Pairing.address(local),Pairing.PORT),4);
+                listener.setSoTimeout(60000);
                 if(closed)throw new IOException();
                 new Thread(()->{
-                    try(DatagramSocket udp=new DatagramSocket(Pairing.PORT+1)){
+                    DatagramSocket udp=null;
+                    try{
+                        udp=new DatagramSocket(null);
+                        udp.setReuseAddress(true);
+                        udp.bind(new InetSocketAddress(Pairing.PORT+1));
                         discovery=udp;udp.setSoTimeout(900);
                         byte[] query="ALPHACAM_FIND_2".getBytes(StandardCharsets.US_ASCII);
                         byte[] answer="ALPHACAM_HERE_2".getBytes(StandardCharsets.US_ASCII);
                         while(!closed && !listener.isClosed()){
                             DatagramPacket pkt=new DatagramPacket(new byte[64],64);
                             try{udp.receive(pkt);}catch(SocketTimeoutException ignored){continue;}
-                            if(!pkt.getAddress().isSiteLocalAddress()||pkt.getLength()!=query.length||
+                            InetAddress sender=pkt.getAddress();
+                            if(sender==null||(!sender.isSiteLocalAddress()&&!sender.isLinkLocalAddress())||pkt.getLength()!=query.length||
                                 !Arrays.equals(query,Arrays.copyOf(pkt.getData(),pkt.getLength())))continue;
-                            udp.send(new DatagramPacket(answer,answer.length,pkt.getAddress(),pkt.getPort()));
+                            udp.send(new DatagramPacket(answer,answer.length,sender,pkt.getPort()));
                         }
                     }catch(IOException ignored){}
+                    finally{if(udp!=null)udp.close();}
                 },"AlphaCam local discovery").start();
                 Socket host=listener.accept();
-                if(!host.getInetAddress().isSiteLocalAddress()||closed){host.close();throw new IOException();}
+                if((!host.getInetAddress().isSiteLocalAddress()&&!host.getInetAddress().isLinkLocalAddress())||closed){host.close();throw new IOException();}
                 return host;
-            }finally{listener.close();if(discovery!=null)discovery.close();}
+            }finally{
+                releaseMulticast();
+                listener.close();
+                if(discovery!=null){discovery.close();discovery=null;}
+            }
         }
         CameraDevice cam;CameraCaptureSession session;
         MediaCodec codec;
@@ -188,7 +218,9 @@ public class Capture extends Service {
             status="Connecting to PC";
             new Thread(()->{
                 try{
-                    Socket accepted=usb?null:awaitDesktop();
+                    Socket accepted=usb?new Socket():awaitDesktop();
+                    socket=accepted;
+                    if(closed){accepted.close();return;}
                     SSLSocket s=pair.open(accepted);socket=s;
                     s.setSendBufferSize(393216);
                     if(closed){s.close();return;}
@@ -256,7 +288,16 @@ public class Capture extends Service {
                         }finally{free.offer(pkt.data);}
                     }
                 }catch(SecurityException e){fail("Pairing declined. Forget on both devices and scan again.");}
-                 catch(javax.net.ssl.SSLException e){fail("Unable to verify PC. Check the pairing and date.");}
+                 catch(javax.net.ssl.SSLException e){
+                     String msg=e.getMessage();
+                     fail(msg!=null && msg.contains("0.9.1")?msg:"Unable to verify PC. Update both apps and check pairing.");
+                 }
+                 catch(ConnectException e){
+                     fail(usb?"Start AlphaCam on Windows (USB) first, then tap Start.":"Could not reach PC. Check private WiFi and firewall.");
+                 }
+                 catch(SocketTimeoutException e){
+                     fail(usb?"Windows USB receiver did not respond.":"No PC receiver found on WiFi. Start Windows AlphaCam first.");
+                 }
                  catch(Exception e){fail("Link unavailable. Check the cable or private WiFi and restart.");}
             },"AlphaCam transport").start();
         }
@@ -677,7 +718,9 @@ public class Capture extends Service {
                         Quality.save(Capture.this,usb,h,requested,targetFps);
                         lastHeight=0;ready=true;
                     }
-                    pending.add(new Packet(slot,head+info.size,key,prev,h,requested,applied,rotation(),targetFps));
+                    if(!pending.offer(new Packet(slot,head+info.size,key,prev,h,requested,applied,rotation(),targetFps))){
+                        dropped++;free.offer(slot);keyframe();return;
+                    }
                     if(firstPts<0)firstPts=prev;
                     frameCount++;
                     sentBytes+=head+info.size;
