@@ -161,7 +161,28 @@ sealed partial class Studio:Form {
         routes.SelectedIndexChanged+=(_,_)=>phoneAddress.Visible=routes.SelectedItem is Route {Serial:null};
         routes.AccessibleName="Connection";phoneAddress.AccessibleName="Phone WiFi address";
         resolution.AccessibleName="Resolution and stream frame rate";bitrate.AccessibleName="Video bitrate";
-        view.AccessibleName="Live phone preview";state.AccessibleName="Stream status";
+        view.Paint+=(_,e)=>{
+            if(studio.Value.Values[60]==0 || showingQR || view.Image is not Image img)return;
+            var area=PreviewBounds(img);
+            using var guide=new Pen(Color.FromArgb(175,Teal),2){DashStyle=System.Drawing.Drawing2D.DashStyle.Dash};
+            e.Graphics.DrawLine(guide,area.Left,area.Y+area.Height*.36f,area.Right,area.Y+area.Height*.36f);
+        };
+        view.MouseClick+=async(_,e)=>{
+            if(e.Button!=MouseButtons.Left || showingQR || rx is not {IsLive:true} source || view.Image is not Image img)return;
+            var area=PreviewBounds(img);
+            if(!area.Contains(e.Location))return;
+            if(!source.Smart){await CameraCommand(3);return;}
+            var v=studio.Value.Values;
+            double x=(e.X-area.X)/area.Width,y=(e.Y-area.Y)/area.Height;
+            if(v[15]!=0){status.Text="Stop scrolling before choosing focus.";return;}
+            if(v[14]!=0)x=1-x;
+            double fraction=100d/studio.ViewZoom;
+            x=fraction*x+(1-fraction)*(100+studio.ViewX)/200;
+            y=fraction*y+(1-fraction)*(100+studio.ViewY)/200;
+            try{await source.FocusAt(x,y);}
+            catch(Exception){status.Text="Focus unavailable. Check the phone connection.";}
+        };
+        view.AccessibleName="Live phone preview. Click to focus.";state.AccessibleName="Stream status";
         orientationButton.Enabled=focusButton.Enabled=false;
         orientationButton.Click+=async(_,_)=>await CameraCommand((rx!.Flags&1)==0?2:1);
         focusButton.Click+=async(_,_)=>await CameraCommand(3);
@@ -295,7 +316,7 @@ sealed partial class Studio:Form {
         help.Text=id.Peer!=null?"Choose Ethernet for WiFi or USB for a cable. Start the receiver, then tap Start on your phone.":"Choose a connection and start the receiver. Scan the QR on your phone, then tap Start.";
         forget.Enabled=id.Peer!=null;
         using var key=Registry.CurrentUser.OpenSubKey(@"Software\Classes\CLSID\{746FE98D-B912-4F26-B29E-03F6B0EBA247}\InprocServer32");
-        output.Text=File.Exists(key?.GetValue(null) as string)?"Output    /    AlphaCam      •      VCam input    /    AlphaCam      •      Closing this window stops video":"Camera is not registered. Run Register camera from the Windows folder.";
+        output.Text=File.Exists(key?.GetValue(null) as string)?"Output    /    AlphaCam      •      VCam input    /    AlphaCam      •      Exit from the tray to stop video":"Camera is not registered. Run Register camera from the Windows folder.";
     }
     async Task Discover(bool auto,bool lanOnly=false){
         connect.Enabled=refresh.Enabled=false;
@@ -366,6 +387,11 @@ sealed partial class Studio:Form {
         }catch(Exception e){Stop();state.Text=e.Message;}
         finally{opening=false;refresh.Enabled=connect.Enabled=true;if(rx==null)routes.Enabled=true;}
     }
+    RectangleF PreviewBounds(Image image){
+        float scale=Math.Min((float)view.ClientSize.Width/image.Width,(float)view.ClientSize.Height/image.Height);
+        float w=image.Width*scale,h=image.Height*scale;
+        return new((view.ClientSize.Width-w)/2,(view.ClientSize.Height-h)/2,w,h);
+    }
     void SetImage(Bitmap? b){
         var old=view.Image;view.Image=b;
         if(b!=null && !showingQR && rx!=null && old is Bitmap bitmap)rx.Recycle(bitmap);
@@ -395,7 +421,7 @@ sealed partial class Studio:Form {
             flashButton.Text=light;flashButton.BackColor=light=="Flash on"?Teal:Card;
             flashButton.ForeColor=light=="Flash on"?Bg:Ink;
         }
-        focusButton.Enabled=orientationButton.Enabled && (rx.Flags&4)!=0 && (rx.Flags&2)==0;
+        focusButton.Enabled=orientationButton.Enabled && ((rx.Flags&4)!=0 || (rx.Smart && (rx.Flags&2)!=0));
         string turn=orientationButton.Enabled?((rx.Flags&1)==0?"To portrait":"To landscape"):"Orientation";
         if(orientationButton.Text!=turn)orientationButton.Text=turn;
         string focus=live && (rx.Flags&2)!=0?"Auto focus":"Refocus";

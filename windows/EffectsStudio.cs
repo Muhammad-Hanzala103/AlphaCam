@@ -6,6 +6,9 @@ internal sealed class StudioBus {
     public volatile LocalAssets Files=new();
     public volatile byte[]? Mask;
     public long MaskTime;
+    public volatile int[]? Tracking;
+    public long TrackingTime;
+    public volatile int ViewZoom=100,ViewX,ViewY;
     public volatile string Note="";
     public volatile bool Remote;
     public volatile string RecordNote="";
@@ -21,7 +24,8 @@ internal sealed class StudioBus {
                 if((uint)value>=Effects.Presets.Length)throw new InvalidDataException("Unknown preset");
                 var v=(int[])Value.Values.Clone();
                 Effects.Presets[value].CopyTo(v,20);Value=new(v);
-            }else if(index==-3)Value=Effects.Default;
+            }else if(index==-4)Value=Value.Scene(value);
+            else if(index==-3)Value=Effects.Default;
             else Value=Value.Change(index,value);
         }
         Changed?.Invoke();
@@ -30,6 +34,7 @@ internal sealed class StudioBus {
     public void Disconnect(){
         Remote=false;
         Stop();
+        Tracking=null;TrackingTime=0;ViewZoom=100;ViewX=ViewY=0;
         Mask=null;MaskTime=0;Width=Height=Fps=0;Note="";
     }
     public void Record(bool start,Receiver rx,bool remote=false){

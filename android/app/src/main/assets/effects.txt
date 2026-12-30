@@ -1,0 +1,62 @@
+Separate the person from the room. Blur softens the room. Remove to green is for chroma key in OBS. Photo and video need a file on the PC.
+Choose where to detect the person. Phone needs a visible preview and sends masks over WiFi. PC uses more desktop processing.
+Lift the person without brightening the room. Use a little for backlit faces. This also runs portrait detection.
+Increase background softness. Strong blur makes edge errors more visible.
+Choose the color for Solid color or a key with solid fill.
+Adjust how closely pixels must match a key. Increasing this can remove parts of clothing.
+Soften the transition around the subject. Too much can make hair translucent.
+Choose what replaces the keyed area. Load photos or video on Windows first.
+Lighten or darken the processed video. Bright highlights that have clipped cannot be recovered.
+Increase separation between lights and shadows. Lower this if faces look harsh.
+Control color intensity. Zero makes the image monochrome.
+Balance cool light against warm light. High values add a red tint.
+Enhance fine edges. Strong sharpening also emphasizes camera noise.
+Crop and enlarge the frame. More zoom leaves less detail. Auto framing overrides pan and zoom while tracking.
+Flip the video horizontally for everyone, including text in your shot.
+Move the image sideways. Set zero to stop the movement.
+Hold video briefly to line it up with audio. Extra frames use memory and add latency.
+Blend a local image over the whole frame. Choose the file on the PC first.
+Rotate all colors. Skin tones will change too.
+Adjust shadow and highlight response. Custom needs a 1D LUT on Windows.
+Raise or lower mic level before processing. Reduce gain if your voice clips.
+Mute sound below the threshold. A high setting can cut quiet words. Minimum disables it.
+Reduce quiet background sounds gradually. Minimum disables it.
+Reduce loud peaks above this threshold. A lower value affects more of your voice.
+Control how strongly the compressor reduces loud peaks.
+Set the highest output level to help prevent clipping.
+Choose how fast the compressor responds to sudden peaks.
+Choose how long it takes for the level to recover after a peak.
+Reduce rumble below this frequency. High values thin out speech.
+Adjust low voice frequencies. Too much can make speech sound boomy.
+Adjust midrange for clearer words.
+Adjust high frequencies for brightness. Excess can emphasize hiss.
+Tame harsh S sounds. Strong settings reduce detail.
+Reverse audio polarity for phase matching with another source.
+Reduce noise in pauses. Quiet speech can also be affected.
+Choose what to save on Windows. Video only does not need the phone microphone.
+Set the recording video rate. This does not change WiFi usage.
+Choose the recording cadence. A higher rate cannot create additional camera detail.
+Choose the audio bitrate for compressed recordings.
+Choose the recording file format. MKV tolerates interrupted recordings well.
+Hardware encoding can save CPU if the graphics driver supports it.
+Delay recorded sound to match the picture.
+Move a zoomed crop left or right.
+Move a zoomed crop up or down.
+Override the default key color to remove another color.
+Add bars for a different picture shape without changing stream size.
+Use the brightness of a local photo as a mask.
+Lift or darken midtones with less effect on black and white.
+Apply a supported camera color effect on the phone. High speed capture may disable it.
+Adjust phone exposure compensation in camera steps. Zero lets Adaptive light choose. High speed capture may restrict it.
+Use camera exposure and noise controls. Sustained darkness can switch 60 to 30 FPS. Bright light can restore 60. Automatic switching pauses while recording or using flash.
+Camera face uses supported sensor detection. Face and eyes also uses the phone preview. Tap either preview to override. High speed focus can require 30 FPS.
+Limit the video target in WiFi Auto. Audio, masks and protocol traffic are extra. Manual bitrate overrides this cap.
+Motion adaptive spends more on movement and backs off on slow links. Save data targets 2 to 4 Mbps for video. Select Auto bitrate first.
+Hair and hands refreshes the mask more often and refines its edges. Light saves processing. A busy system reduces work.
+Reduce uncertain edges near the shoulders and chair in portrait modes. High settings can also hide sleeves. This cannot identify every chair.
+Follow one face with a smooth digital crop. Close up crops more tightly. Keep the phone preview visible.
+Soften small skin variations. High values can remove detail. The phone tracks a face only when needed.
+Gently move visible irises towards the center of each eye. Use a low strength. Blinks, extreme angles and lost tracking disable correction.
+Hold a two hand heart, a peace sign or a thumbs up. Release before repeating. Phone preview must be visible. Stickers appear in the outgoing video.
+Show a framing line on the Windows preview only. Viewers and recordings never see the line.
+Use a subtle face tone adjustment without changing the rest of the room. Keep the phone preview visible.

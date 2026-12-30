@@ -36,7 +36,7 @@ sealed partial class Studio {
         var root=Stack(0,62);form.Controls.Add(root);
         var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=2,RowCount=1,Margin=Padding.Empty};
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,158));layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));root.Controls.Add(layout);
-        var nav=Stack(48,46,46,46,46,46,46,46,46,0);nav.Padding=new Padding(0,0,14,0);
+        var nav=Stack(44,41,41,41,41,41,41,41,41,41,0);nav.Padding=new Padding(0,0,14,0);
         nav.Controls.Add(TextLine("Settings",18,Ink,true));
         var host=new Panel{Dock=DockStyle.Fill,BackColor=Card,Margin=Padding.Empty};
         layout.Controls.Add(nav,0,0);layout.Controls.Add(host,1,0);
@@ -82,7 +82,7 @@ sealed partial class Studio {
         Note(video,"Start video on your phone to control the stream. Apply sends the selected quality to the phone immediately.");
         Place(video,quality,65);Place(video,qualityNote,40);
         Place(video,orientationButton,40);Place(video,focusButton,40);Place(video,flashButton,40);
-        Note(video,"Flash needs a supported lens. At 60 FPS, the phone manages focus. Stop video to turn the light off.");
+        Note(video,"Flash needs a supported lens. Click the live preview to focus. High speed capture may switch to 30 FPS. Smart camera has light and tracking controls.");
         var audio=Section("Microphone");
         Note(audio,"Phone microphone",true);
         Note(audio,"Choose Microphone only or Video and microphone in phone Settings. Tap Start mic or Start with mic.");
@@ -127,22 +127,30 @@ sealed partial class Studio {
             if(meter.Text!=message)meter.Text=message;
         };
         refreshSound.Start();
-        var studioPages=new[]{Section("Background"),Section("Video filters"),Section("Voice rack"),Section("Recording")};
+        var studioPages=new[]{Section("Background"),Section("Video filters"),Section("Voice rack"),Section("Recording"),Section("Smart camera")};
         var refreshers=new List<Action>();
         var built=new HashSet<int>();
         void BuildPanel(int tab){
             if(!built.Add(tab))return;
             var page=studioPages[tab];
-            Note(page,new[]{"Background studio","Video filters","Voice rack","Recording"}[tab],true);
+            Note(page,new[]{"Background studio","Video filters","Voice rack","Recording","Smart camera"}[tab],true);
             Note(page,new[]{
                 "Changes are live. Phone AI needs an open preview. Choose files here before selecting them on the phone.",
                 "Changes apply to preview, virtual camera and recording for this app session.",
                 "Apply a preset or adjust each control. The lowest gate and expander values turn them off. Routing and mute are under Microphone.",
-                "Saves to Videos / AlphaCam. Requires FFmpeg on PATH. Start the chosen inputs on the phone first. Format changes apply to the next take."
+                "Saves to Videos / AlphaCam. Requires FFmpeg on PATH. Start the chosen inputs on the phone first. Format changes apply to the next take.",
+                "Choose a mode or combine individual controls. Use the updated phone app and keep its preview open for face and hand effects. Auto bitrate is required for data saving."
             }[tab]);
             void Tool(string label,Action action){
                 var b=ActionButton(label);b.BackColor=Bg;b.Dock=DockStyle.None;b.Width=420;b.Height=40;
                 b.Click+=(_,_)=>action();page.Controls.Add(b);
+            }
+            if(tab==4){
+                for(int i=0;i<Effects.Scenes.Length;i++){
+                    int mode=i;
+                    Tool(Effects.Scenes[i],()=>studio.Set(-4,mode));
+                }
+                Note(page,"Tap the info button for benefits, requirements and tradeoffs.");
             }
             if(tab==2){
                 var presets=Selector();presets.Dock=DockStyle.None;presets.Width=420;presets.AccessibleName="Voice preset";
@@ -171,15 +179,22 @@ sealed partial class Studio {
                 });
             }
             int[] ids=tab switch{
-                0=>[0,1,2,3,4,5,6,7,44,46,17],
+                0=>[0,1,54,55,2,3,4,5,6,7,44,46,17],
+                4=>[50,51,53,52,56,57,58,59,60,61],
                 1=>[48,49,8,9,47,10,11,18,12,19,13,42,43,14,45,15,16],
                 2=>Enumerable.Range(20,15).ToArray(),
                 _=>Enumerable.Range(35,7).ToArray()
             };
             foreach(int index in ids){
                 var dial=Effects.Dials[index];
-                var line=new TableLayoutPanel{Height=39,Width=427,ColumnCount=2,RowCount=1,Margin=new Padding(3,3,0,3)};
+                var line=new TableLayoutPanel{Height=39,Width=427,ColumnCount=3,RowCount=1,Margin=new Padding(3,3,0,3)};
                 line.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,190));line.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+                line.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,42));
+                var details=ActionButton("ⓘ");
+                details.AccessibleName="About "+dial.Name;details.AccessibleDescription=Effects.Help[index];
+                details.Margin=new Padding(3,1,1,1);details.BackColor=Bg;details.ForeColor=Teal;
+                details.Click+=(_,_)=>StudioTheme.Show(form,Effects.Help[index],dial.Name);
+                line.Controls.Add(details,2,0);
                 line.Controls.Add(TextLine(dial.Name,11,Ink),0,0);
                 if(dial.Options!=null || (dial.Min==0 && dial.Max==1)){
                     var input=Selector();input.AccessibleName=dial.Name;input.BackColor=Bg;

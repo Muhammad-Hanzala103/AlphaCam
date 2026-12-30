@@ -3,10 +3,62 @@ using System.Diagnostics;
 static class StudioChecks {
     public static void Run(Action<bool,string> check){
         var bus=new StudioBus();
+        check(Effects.Help.Length==Effects.Dials.Length && Effects.Help.All(x=>x.Length>20),"one explanation for each dial");
+        var legacy=bus.Value.Packet(1,0);
+        var extended=bus.Value.Packet(1,0,true);
+        check(legacy.Length==224 && Wire.Int(legacy,16)==50 && Wire.Int(legacy,20)==6,"legacy packet framing");
+        check(extended.Length==272 && Wire.Int(extended,16)==62 && legacy.AsSpan(24).SequenceEqual(extended.AsSpan(24,200)),"negotiated studio layout");
+        using(var packed=new MemoryStream()){
+            var raw=new byte[65536];
+            Array.Fill(raw,(byte)235,10000,24000);
+            using(var zip=new System.IO.Compression.ZLibStream(packed,System.IO.Compression.CompressionLevel.Fastest,true))zip.Write(raw);
+            var decoded=new byte[raw.Length];
+            Receiver.DecodeMatte(packed.ToArray(),(int)packed.Length,decoded);
+            check(decoded.SequenceEqual(raw),"compressed portrait mask round trip");
+            bool limited=false;
+            try{Receiver.DecodeMatte(packed.ToArray(),(int)packed.Length,new byte[1024]);}
+            catch(InvalidDataException){limited=true;}
+            check(limited,"reject oversize portrait data");
+        }
+        bus.Set(20,6);bus.Set(36,24);
+        for(int mode=0;mode<5;mode++){
+            bus.Set(-4,mode);
+            check(bus.Value.Values[20]==6 && bus.Value.Values[36]==24,"mode preserves voice and recording");
+        }
+        bus.Set(-3,0);
         using var mixer=new Mixer(bus);
         int w=1280,h=720;
         var frame=new byte[w*h*3/2];Array.Fill(frame,(byte)128);
         check(ReferenceEquals(frame,mixer.Process(frame,w,h,60,60)),"bypass does not copy frames");
+        int[] eyes=[2000,1800,5400,7200,3000,3450,4260,3450,3100,3450,4360,3450,680,680,330,330,0,0,0,0];
+        bus.Tracking=eyes;bus.TrackingTime=Environment.TickCount64;
+        bus.Set(61,1);bus.Set(57,40);
+        var beauty=mixer.Process(frame,w,h,60,60);
+        check(beauty[320*w+460]>128 && beauty[0]==128,"face style bounded by tracked region");
+        bus.TrackingTime-=1000;
+        check(mixer.Process(frame,w,h,60,60)[320*w+460]==128,"expired face is ignored");
+        bus.TrackingTime=Environment.TickCount64;bus.Set(56,2);
+        for(int step=0;step<8;step++){
+            bus.TrackingTime=Environment.TickCount64;
+            mixer.Process(frame,w,h,60,60);
+        }
+        check(bus.ViewZoom>100 && bus.ViewX<0,"off center face drives crop");
+        bus.Set(-3,0);
+        mixer.Process(frame,w,h,60,60);
+        check(bus.ViewZoom==100 && bus.ViewX==0,"crop cleared on bypass");
+        bus.Set(58,100);bus.TrackingTime=Environment.TickCount64;
+        int eye=248*w+384;
+        frame[eye]=40;
+        var corrected=mixer.Process(frame,w,h,30,30);
+        check(corrected[eye]!=40 && corrected[0]==128,"limited iris shift");
+        frame[eye]=128;
+        bus.Set(-3,0);bus.Set(59,1);
+        for(int gesture=1;gesture<=3;gesture++){
+            eyes[16]=gesture;eyes[17]=eyes[18]=5000;
+            bus.TrackingTime=Environment.TickCount64+gesture;
+            check(mixer.Process(frame,w,h,30,30).Any(x=>x!=128),"gesture reaches camera "+gesture);
+        }
+        bus.Set(-3,0);mixer.Suspend();
         bus.Set(8,12);
         check(mixer.Process(frame,w,h,60,60)[0]==140,"exposure");
         bus.Set(8,0);bus.Set(0,6);
@@ -23,6 +75,21 @@ static class StudioChecks {
         for(int i=0;i<12;i++)mixer.Process(frame,w,h,60,60);
         Console.WriteLine($"720p cached matte blur mean {clock.Elapsed.TotalMilliseconds/12:F2} ms");
         bus.Set(-3,0);
+        var hd=new byte[1920*1080*3/2];
+        Array.Fill(hd,(byte)128);
+        bus.Set(0,1);bus.Set(1,1);
+        mixer.Process(hd,1920,1080,60,60);
+        var boundary=new byte[65536];
+        for(int y=0;y<256;y++)for(int x=0;x<256;x++)boundary[y*256+x]=(byte)Math.Clamp(900-Math.Abs(x-128)*10,0,255);
+        bus.Mask=boundary;
+        clock.Restart();
+        for(int i=0;i<24;i++){
+            bus.MaskTime=Environment.TickCount64;
+            var result=mixer.Process(hd,1920,1080,60,60);
+            if(result[0]!=128 || result[^1]!=128)throw new Exception("HD blur edges");
+        }
+        Console.WriteLine($"1080p synthetic blur mean {clock.Elapsed.TotalMilliseconds/24:F2} ms");
+        mixer.Suspend();bus.Set(-3,0);
         var files=Directory.CreateTempSubdirectory("AlphaScene");
         try{
             string path=Path.Combine(files.FullName,"scene.png");
@@ -31,7 +98,8 @@ static class StudioChecks {
                 image.Save(path,System.Drawing.Imaging.ImageFormat.Png);
             }
             bus.Files=new(Photo:path);bus.Set(0,4);bus.Set(1,1);
-            bus.MaskTime=Environment.TickCount64;Array.Clear(bus.Mask);
+            mixer.Process(frame,w,h,30,30);
+            bus.Mask=new byte[65536];bus.MaskTime=Environment.TickCount64;
             check(mixer.Process(frame,w,h,30,30)[0]==235,"photo background");
             string lut=Path.Combine(files.FullName,"tone.cube");
             File.WriteAllText(lut,"LUT_1D_SIZE 2\n0 0 0\n0.5 0.5 0.5\n");

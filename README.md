@@ -4,7 +4,7 @@ Use an Android phone as a webcam or microphone on a Windows PC. Connect over you
 
 **[Download for Android](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/latest/download/AlphaCam.apk)** · **[Download for Windows](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/latest/download/AlphaCamWindows.zip)** · [Release notes and checksums](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/latest)
 
-**[v0.9.1](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/tag/v0.9.1)** · **Android 8+** · **Windows x64** · **Kotlin and Rust** · **[MIT](LICENSE)**
+**[v0.10.0](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/tag/v0.10.0)** · **Android 8+** · **Windows x64** · **Kotlin and Rust** · **[MIT](LICENSE)**
 
 [Setup](#install-and-pair) · [Studio](#live-studio) · [Recording](#record-locally) · [Camera](#camera-controls) · [Microphone](#microphone) · [Troubleshooting](#connection-help) · [Architecture](#architecture) · [Tests](#verification-and-limits) · [Contributing](#contributing)
 
@@ -34,7 +34,7 @@ No development SDK is required to use WiFi. Available frame rates, lens controls
 
 ## Live studio
 
-Install Windows 0.9.1 first, then Android 0.9.1. Older phones can still stream to this Windows receiver. The updated phone requires the new receiver to verify its certificate before pairing. Existing trusted pairs keep their credentials. On Android 17 or later allow local network access for WiFi. USB remains available without this permission. Begin a paired stream. In Android Settings tap **Live filters and recording**. In Windows Settings use **Background**, **Video filters**, **Voice rack** or **Recording**. Changes in these sections apply immediately. Windows sends the current settings when the phone connects and confirms changes from either screen. The studio resets when the PC app exits. File selection and recording permission stay on Windows.
+Install Windows 0.10.0 first, then Android 0.10.0. Older phones can still stream to this Windows receiver. The updated phone requires the new receiver to verify its certificate before pairing. Existing trusted pairs keep their credentials. On Android 17 or later allow local network access for WiFi. USB remains available without this permission. Begin a paired stream. In Android Settings tap **Live filters and recording**. In Windows Settings use **Background**, **Video filters**, **Voice rack** or **Recording**. Changes in these sections apply immediately. Windows sends the current settings when the phone connects and confirms changes from either screen. The studio resets when the PC app exits. File selection and recording permission stay on Windows.
 
 | Section | What to try |
 | --- | --- |
@@ -44,6 +44,26 @@ Install Windows 0.9.1 first, then Android 0.9.1. Older phones can still stream t
 | Tone | Try film, contrast or shadow lift. Import a 1D .cube file for a luminance curve. The curve averages RGB channels and replaces exposure and gamma adjustments. 3D LUTs and OBS plugin binaries are unsupported. |
 | Voice rack | Start with Original, Podcast, Clear calls or Warm studio. Adjust gain, high pass, three band EQ, de esser, gate, expander, compression, attack, release, polarity, limiter and pause noise reduction. Gate and expander switch off at the minimum. Microphone mute and cable routing are separate. |
 | Sync | Render delay buffers up to 200 ms with a 32 MiB queue cap. Recording audio offset delays recorded audio. Stop recording before rotating the phone or changing stream format. |
+
+### Smart camera
+
+Start video and open **Settings → Smart camera** on Windows or **Settings → Live filters and recording → Smart** on Android. Use the info button beside any control to see what it changes. The five camera presets leave voice and recording settings alone.
+
+| Mode | Best for | What changes |
+| --- | --- | --- |
+| Everyday call | One person moving around | Face and eye focus, centering and natural color |
+| Low light | An indoor desk | Exposure assistance, subject light and subtle smoothing |
+| Portrait studio | An uncluttered shot | Phone segmentation, edge refinement, blur and gentle reframing |
+| Shared WiFi | A busy network | Video target of 2 to 4 Mbps in Auto, with lighter portrait settings |
+| Reactions | Casual calls | Hand stickers, centering and face color |
+
+**Focus and light.** Keep the phone preview visible. Tap the phone or click within the Windows picture to meter focus on a supported lens. Continuous focus resumes after three seconds. Camera face uses hardware detection where available. Face and eyes adds landmark tracking. High speed capture may switch to 30 FPS for a tap. Adaptive light uses measured brightness, highlights and supported noise reduction. It can switch a dark 60 FPS scene to 30 and retry 60 after sustained brighter light. Automatic changes pause while recording or using flash. The phone cannot promise a fixed frame rate on every camera.
+
+**Bandwidth.** Select Auto bitrate before using the WiFi policy. Motion adaptive raises the target gradually, up to the chosen cap, and backs off when writes or queues slow down. The default cap is 10 Mbps. Manual video targets still take priority, subject to heat and codec limits. A cap covers encoded video, excluding protocol overhead, audio and optional masks. Choose PC portrait processing to save additional WiFi traffic.
+
+**Portrait and reactions.** Hair and hands favors frequent segmentation and edges guided by picture brightness. Use Balanced or Light to reduce processing. Chair cleanup weakens uncertain regions beside the body. It can affect sleeves and cannot reliably separate every chair. Face style, skin softness, framing and eye contact use one tracked face. Eye contact is a subtle local correction for small gaze offsets. It cannot recreate a face turned sideways. The eye line guide appears only on the Windows preview. Hold a heart with both hands, a peace sign or a thumbs up, then release before repeating. Avoid scrolling the picture while using tracking. Keep phone preview visible. Tracking and segmentation are estimates and may fail with occlusion or low contrast.
+
+**Privacy.** Each fresh launch starts with video only. Optional Google MediaPipe models run locally on the phone. During the paired session, the receiver can request tracking. Compact face positions and reaction events travel over the same encrypted link as the video. They are used in memory. Visible effects can appear in recordings. Use Off for tracking effects when they are not needed.
 
 The phone applies supported camera looks before encoding. Portrait AI can run on either device. Composition, tone processing and the voice rack run on Windows. The phone preview does not display the complete composite. An unfiltered image can cross the paired link. Subject segmentation can miss edges or people. Do not rely on it for privacy. The camera uses opaque NV12, so for transparency select **Remove to green** and add a chroma key in OBS.
 
@@ -64,14 +84,14 @@ Open **Settings** on your phone or **Settings → Camera** in Windows. The main 
 | Video quality | Select 720p or 1080p at 30 or 60 FPS. Select Auto or a target of 2 to 40 Mbps. Apply on either device. The phone reports its accepted target and actual throughput. |
 | Orientation | Switch between portrait and landscape on either device. Match the physical phone position and receiving app format. |
 | Flash | Start video on a camera with a light. Tap **Flash off** to turn it on. Tap **Flash on** to switch it off. Both screens show the state. Stopping video or rebuilding the camera resets it. When fresh frames stop arriving, Windows shows **Flash** without an on or off state. Try 30 FPS if the camera rejects torch mode at high speed. |
-| Focus | At 30 FPS, tap the preview or choose Refocus on a compatible lens. High speed capture uses camera managed focus. |
+| Focus | Tap either preview or choose Refocus on a compatible lens. High speed capture may switch to 30 FPS for focusing. |
 | Performance | Windows Settings can reduce or disable local preview work. Minimizing also skips preview conversion. The camera feed keeps its own frame rate. |
 
 Use bright light for 60 FPS. Some devices expose fixed high speed modes only. The app can request 120 FPS capture and encode at 60 FPS on supported devices. It can fall back to 30 FPS. Actual delivery varies with the camera, heat, PC load and link quality.
 
 ## Microphone
 
-Stop the stream. On the phone open **Settings**, choose video only, video and microphone, or microphone only, then save. The phone remembers your choice. Tap **Start mic** or **Start with mic** to begin. Grant microphone permission only if you want to transmit sound. Voice boost applies up to 24 dB of gain on the phone before encoding. Turn it off for original levels. Microphone only mode shows the peak level on both screens. Audio uses mono Opus at 48 kHz with an 800 byte packet budget every 20 ms. The app requests unprocessed stereo where available and mixes to mono. Android chooses the actual hardware route.
+Stop the stream. On the phone open **Settings**, choose video only, video and microphone, or microphone only, then save. Every fresh launch starts with **Video only**. A microphone choice applies to the current session, including pause and resume. Tap **Start mic** or **Start with mic** to begin. Grant microphone permission only if you want to transmit sound. Voice boost applies up to 24 dB of gain on the phone before encoding. Turn it off for original levels. Microphone only mode shows the peak level on both screens. Audio uses mono Opus at 48 kHz with an 800 byte packet budget every 20 ms. The app requests unprocessed stereo where available and mixes to mono. Android chooses the actual hardware route.
 
 Select **AlphaCam Mic** in a compatible DirectShow app. For a system microphone, install [VB Audio Cable](https://vb-audio.com/Cable/) separately and follow its installation instructions. In AlphaCam on Windows, open Settings, Microphone and enable **Use CABLE Output for calling apps** and save. In the call select **CABLE Output** as the microphone. Keep your headphones as the speaker device. If Windows hides the cable, open Sound Control Panel and show disabled devices. Enable **CABLE Input** in Playback and **CABLE Output** in Recording, or use **Enable call devices** in AlphaCam. This button tries to restore disabled VB Audio endpoints and keep your previous defaults. The virtual playback end must remain enabled for the bridge. Never use it as the speaker in a call. For DirectShow only, leave cable routing off. The receiver does not play a copy of your voice through speakers. Optional PC processing reduces rumble and noise during pauses. PC mute silences output. Stop on the phone to end capture.
 
@@ -133,6 +153,7 @@ See [BUILD.md](BUILD.md) for SDKs, dependencies, compilation, packaging and gene
 
 ## Versions and next steps
 
+* **0.10.0** adds Smart camera, adaptive light, shared WiFi controls, tap focus on the PC, guided portrait edges, reaction stickers and a video only launch default. Windows includes an aperture icon and tray controls.
 * **0.9.1** targets Android 17, adds explicit backup exclusions, uses the Android platform trust manager with a verified PC certificate, formats camera status with Android resources, and fixes connection and discovery reliability (Android multicast discovery lock and socket reuse on retries, Windows auto-discovery no longer clears manual IP/route selection while Settings is open, session phone-IP caching, clearer TLS/version mismatch errors, and non-throwing video queue offers).
 * **0.9.0** adds live studio controls, local portrait masks, voice presets, camera effects and optional recording. The mask model loads only when selected. Camera cadence is requested independently of mask updates. Integration checks use simulated phones. Device validation is still needed.
 * **0.8.0** brings grouped settings, a dark Windows title bar, voice boost, cable diagnostics, bounded WiFi video recovery and the Rust desktop library.
@@ -145,7 +166,7 @@ Open an issue with the app version, OS version, selected mode and steps to repro
 
 ## Credits
 
-[OBS filters](https://obsproject.com/kb/filters-guide) inspired the workflow. [ONNX Runtime](https://onnxruntime.ai/) runs the [MediaPipe selfie model](https://huggingface.co/onnx-community/mediapipe_selfie_segmentation) locally. The project does not include OBS, FFmpeg or VB Audio binaries.
+[OBS filters](https://obsproject.com/kb/filters-guide) inspired the workflow. [ONNX Runtime](https://onnxruntime.ai/) runs the [MediaPipe selfie model](https://huggingface.co/onnx-community/mediapipe_selfie_segmentation) locally. The Android app also uses [MediaPipe Face Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker/android) and [Hand Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker/android). The project does not include OBS, FFmpeg or VB Audio binaries.
 
 ## License
 

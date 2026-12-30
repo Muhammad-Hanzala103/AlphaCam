@@ -60,19 +60,41 @@ class StudioLink {
             Dial("Gamma %",50,180,100),
             Dial("Phone look",0,8,0,"Off|Mono|Negative|Solarize|Sepia|Posterize|Whiteboard|Blackboard|Aqua"),
             Dial("Phone EV steps",-6,6,0),
+            Dial("Adaptive light",0,1,1),
+            Dial("Focus tracking",0,2,1,"Off|Camera face|Face and eyes"),
+            Dial("WiFi auto cap Mbps",2,24,10),
+            Dial("WiFi policy",0,1,0,"Motion adaptive|Save data"),
+            Dial("Portrait detail",0,2,2,"Light|Balanced|Hair and hands"),
+            Dial("Chair cleanup",0,100,0),
+            Dial("Auto framing",0,2,0,"Off|Center me|Close up"),
+            Dial("Skin softness",0,100,0),
+            Dial("Eye contact",0,100,0),
+            Dial("Hand reactions",0,1,0),
+            Dial("Eye line guide",0,1,0),
+            Dial("Face style",0,3,0,"Original|Natural|Warm studio|Cool daylight"),
         )
+        val scenes=listOf("Everyday call","Low light","Portrait studio","Shared WiFi","Reactions")
         val voices=listOf("Original","Podcast","Clear calls","Warm studio")
     }
     @Volatile var values:IntArray?=null
     @Volatile var recording=0
+    @Volatile var extended=false
+    @Volatile var detectorWarning=false
+    @Volatile private var reply=false
+    val tracking=AtomicReference<IntArray?>()
     private val pending=linkedMapOf<Int,Int>()
+    private val compressed by lazy {ByteArray(65536)}
     val mask=AtomicReference<ByteArray?>()
     @Synchronized fun update(index:Int,value:Int){
-        if(values!=null)pending[index]=value
+        if(values!=null && (extended || index in -2..49))pending[index]=value
     }
-    fun receive(input:DataInputStream,status:Int){
+    fun receive(input:DataInputStream,status:Int,version:Int,count:Int){
+        val n=if(version==8)count else 50
+        if(n!=50 && n!=dials.size)throw IOException("Unsupported studio version")
+        if(version==8 && n==50)reply=true
+        extended=n==dials.size
         val incoming=IntArray(dials.size){i->
-            val v=input.readInt()
+            val v=if(i<n)input.readInt() else dials[i].initial
             if(v !in dials[i].min..dials[i].max)throw IOException("Invalid filter setting")
             v
         }
@@ -80,12 +102,30 @@ class StudioLink {
         values=incoming
     }
     fun send(out:DataOutputStream){
+        if(reply){reply=false;out.writeByte(4);out.flush()}
+        val points=tracking.getAndSet(null)
+        if(extended && points!=null && points.size==20){
+            out.writeByte(5)
+            points.forEach{out.writeShort(it.coerceIn(0,10000))}
+            out.flush()
+        }
         val changes=synchronized(this){
             if(pending.isEmpty())null else pending.toMap().also{pending.clear()}
         }
         changes?.forEach{(i,v)->out.writeByte(2);out.writeInt(i);out.writeInt(v)}
         val m=mask.getAndSet(null)
-        if(m!=null){out.writeByte(3);out.write(m)}
+        if(m!=null){
+            if(extended){
+                val zip=java.util.zip.Deflater(1)
+                try{
+                    zip.setInput(m);zip.finish()
+                    val count=zip.deflate(compressed)
+                    if(zip.finished() && count in 1..65535){
+                        out.writeByte(6);out.writeShort(count);out.write(compressed,0,count)
+                    }else{out.writeByte(3);out.write(m)}
+                }finally{zip.end()}
+            }else{out.writeByte(3);out.write(m)}
+        }
         if(changes!=null || m!=null)out.flush()
     }
 }

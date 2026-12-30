@@ -117,7 +117,7 @@ public class Capture extends Service {
         final StudioLink effects=new StudioLink();
         Range<Integer> limits;
         long sentBytes;
-        int revision;
+        volatile int revision;
         String warning="";
         int lastHeight,lastRate,lastFps;
         int targetFps=30, sensorFps=30;
@@ -138,10 +138,121 @@ public class Capture extends Service {
         final boolean usb;
         volatile long cooldown;
         int applied;
+        volatile boolean hasPreview;
+        int wantedFps,autoEv,motion=35,shareRate,dimSamples,brightSamples,sendPressure;
+        boolean dimMode;
+        long switchTime,manualUntil,lastFaceTime,lastMeter,eyeTime;
+        int faceX,faceY;
+        int option(int i,int fallback){
+            int[] v=effects.getValues();
+            return v==null?fallback:v[i];
+        }
+        void meter(int level,int highlights,int movement){
+            handler.post(()->{
+                if(closed||!ready||focusBuilder==null)return;
+                motion=(motion+movement*2)/3;
+                long now=SystemClock.elapsedRealtime();
+                boolean adaptive=option(50,1)==1;
+                if(!adaptive || lit || option(49,0)!=0)autoEv=0;
+                else if(now-lastMeter>=850){
+                    autoEv=StreamPolicy.light(level,highlights,autoEv);
+                    lastMeter=now;
+                }
+                cameraLook();
+                if(lit || wantedFps!=60 || effects.getRecording()==2 || now-switchTime<6000)return;
+                dimSamples=adaptive && level<66 && highlights<5?dimSamples+1:0;
+                brightSamples=level>106 && autoEv==0?brightSamples+1:0;
+                if(targetFps==60 && dimSamples>=4)changeForLight(true);
+                else if(dimMode && (!adaptive || (brightSamples>=10 && now-switchTime>=18000)))changeForLight(false);
+            });
+        }
+        void changeForLight(boolean dark){
+            dimMode=dark;dimSamples=brightSamples=autoEv=0;switchTime=SystemClock.elapsedRealtime();
+            notice=dark?"  •  Low light 30 FPS":"";
+            rebuild(h,requested,dark?30:60);
+        }
+        // The OS detector is the low power default. An explicit tap takes priority.
+        final CameraCaptureSession.CaptureCallback faces=new CameraCaptureSession.CaptureCallback(){
+            public void onCaptureCompleted(CameraCaptureSession s,CaptureRequest r,TotalCaptureResult result){
+                if(s!=session || !ready || option(51,1)==0 || highSpeed)return;
+                long now=SystemClock.elapsedRealtime();
+                if(now-eyeTime<850 || now-manualUntil<0 || now-lastFaceTime<350)return;
+                var list=result.get(CaptureResult.STATISTICS_FACES);
+                if(list==null || list.length==0){if(lastFaceTime!=0 && now-lastFaceTime>1800)clearFace();return;}
+                android.hardware.camera2.params.Face best=null;
+                for(var face:list)if(face.getScore()>=50 && (best==null || face.getBounds().width()>best.getBounds().width()))best=face;
+                if(best==null){if(lastFaceTime!=0 && now-lastFaceTime>1800)clearFace();return;}
+                var left=best.getLeftEyePosition();var right=best.getRightEyePosition();
+                var bounds=best.getBounds();
+                boolean eyes=left!=null && right!=null;
+                track(eyes?(left.x+right.x)/2:bounds.centerX(),eyes?(left.y+right.y)/2:bounds.top+bounds.height()*2/5,
+                    result.get(CaptureResult.CONTROL_AF_STATE));
+            }
+        };
+        void eyes(float u,float v){
+            handler.post(()->{
+                if(closed || !ready || highSpeed || option(51,1)!=2)return;
+                var a=props.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
+                if(a==null)return;
+                float x=u,y=v;
+                switch(rotation()){
+                    case 1:x=v;y=1-u;break;
+                    case 2:x=1-u;y=1-v;break;
+                    case 3:x=1-v;y=u;break;
+                }
+                eyeTime=SystemClock.elapsedRealtime();
+                int crop=Math.min(a.height(),a.width()*9/16);
+                track(a.left+Math.round(x*a.width()),a.top+(a.height()-crop)/2+Math.round(y*crop),null);
+            });
+        }
+        void clearFace(){
+            lastFaceTime=0;
+            if(focusBuilder==null||highSpeed||SystemClock.elapsedRealtime()<manualUntil)return;
+            try{
+                focusBuilder.set(CaptureRequest.CONTROL_AF_REGIONS,null);
+                focusBuilder.set(CaptureRequest.CONTROL_AE_REGIONS,null);
+                repeat(focusBuilder,null);
+            }catch(Exception ignored){}
+        }
+        void track(int x,int y,Integer state){
+            long now=SystemClock.elapsedRealtime();
+            if(now<manualUntil || focusBuilder==null || now-lastFaceTime<320)return;
+            var a=props.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
+            if(a==null)return;
+            boolean lost=state!=null && state==CaptureResult.CONTROL_AF_STATE_PASSIVE_UNFOCUSED;
+            boolean moved=lastFaceTime==0 || Math.abs(x-faceX)+Math.abs(y-faceY)>a.width()/24;
+            lastFaceTime=now;
+            if(!moved && !lost)return;
+            faceX=x;faceY=y;
+            int side=Math.max(2,Math.min(a.width(),a.height())/6);
+            int l=Math.max(a.left,Math.min(a.right-side,x-side/2));
+            int t=Math.max(a.top,Math.min(a.bottom-side,y-side/2));
+            var region=new android.hardware.camera2.params.MeteringRectangle[]{
+                new android.hardware.camera2.params.MeteringRectangle(l,t,side,side,900)};
+            try{
+                Integer n=props.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AF);
+                Integer m=props.get(CameraCharacteristics.CONTROL_MAX_REGIONS_AE);
+                if(n!=null && n>0)focusBuilder.set(CaptureRequest.CONTROL_AF_REGIONS,region);
+                if(m!=null && m>0)focusBuilder.set(CaptureRequest.CONTROL_AE_REGIONS,region);
+                if(lost && af && now-lastHunt>2500){
+                    lastHunt=now;
+                    focusBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_CANCEL);
+                    try{session.capture(focusBuilder.build(),null,handler);}
+                    finally{focusBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_IDLE);}
+                }
+                repeat(focusBuilder,null);
+            }catch(Exception ignored){}
+        }
+        long lastHunt;
+        int appliedNoise=-1,appliedFace=-1;
         int bitrate(){
             int thermal=Build.VERSION.SDK_INT>=29?getSystemService(PowerManager.class).getCurrentThermalStatus():0;
             boolean busy=SystemClock.elapsedRealtime()<cooldown;
             int goal=StreamPolicy.target(h,usb?1:0,thermal,busy?1:0,requested,targetFps);
+            if(!usb && requested==0){
+                int next=StreamPolicy.share(h,targetFps,motion,option(52,10),option(53,0),busy?1:0,shareRate);
+                shareRate=next;goal=Math.min(goal,thermal>=3?next*700000:next*1000000);
+            }else shareRate=0;
             warning=thermal>=3?"   •   Heat":busy?"   •   Slow link":!limits.contains(goal)?"   •   Codec limit":"";
             return limits.clamp(goal);
         }
@@ -209,7 +320,7 @@ public class Capture extends Service {
             pair=p;usb="127.0.0.1".equals(p.ip);selfie=f;screen=t;
             h=Quality.height(Capture.this,usb);w=h*16/9;
             requested=Quality.rate(Capture.this,usb,h);
-            targetFps=Quality.fps(Capture.this,usb);
+            wantedFps=targetFps=Quality.fps(Capture.this,usb);
             thread.start();handler=new Handler(thread.getLooper());
         }
         void finishFromScreen(boolean pause){if(current==this)end(pause,pause?"Paused":"Stopped");}
@@ -252,9 +363,12 @@ public class Capture extends Service {
                                 int height=commands.readInt(),rate=commands.readInt();
                                 int nominal=commands.readInt(),action=commands.readInt();
                                 if(action==6){
-                                    effects.receive(commands,height);
+                                    effects.receive(commands,height,rate,nominal);
                                     if(media!=2)handler.post(this::cameraLook);
                                     continue;
+                                }
+                                if(action==7 && effects.getExtended() && media!=2 && height>=0 && height<=10000 && rate>=0 && rate<=10000){
+                                    focus(height/10000f,rate/10000f);continue;
                                 }
                                 if(action<0||action>5 || media==2)break;
                                 if(!Quality.valid(height,rate,nominal))break;
@@ -282,9 +396,15 @@ public class Capture extends Service {
                         Packet pkt=pending.poll(media==1?5:300,TimeUnit.MILLISECONDS);
                         if(pkt==null)continue;
                         try{
+                            long startWrite=SystemClock.elapsedRealtime();
                             out.writeByte(0);out.writeLong(gen);out.writeInt(sequence++);out.writeLong(pkt.pts);
                             out.writeByte(pkt.key?1:0);out.writeInt(pkt.size);out.writeInt(pkt.height);out.writeInt(pkt.mbps);out.writeInt(pkt.target);out.writeByte(pkt.turns);out.writeByte(pkt.nominal);out.writeByte((pkt.turns%2==1?1:0)|(highSpeed?2:0)|(af?4:0)|(hasLight?8:0)|(lit?16:0));out.write(pkt.data,0,pkt.size);out.flush();
                             lastVideo=lastWrite=SystemClock.elapsedRealtime();sentVideo=true;
+                            if(!usb){
+                                boolean slow=lastWrite-startWrite>Math.max(38,1600/pkt.nominal) || pending.size()>2;
+                                sendPressure=Math.max(0,Math.min(8,sendPressure+(slow?2:-1)));
+                                if(sendPressure>=5)cooldown=lastWrite+2500;
+                            }
                         }finally{free.offer(pkt.data);}
                     }
                 }catch(SecurityException e){fail("Pairing declined. Forget on both devices and scan again.");}
@@ -344,7 +464,7 @@ public class Capture extends Service {
             });
         }
         void releaseEncoder(){
-            ready=false;revision++;focusRun++;lightChange++;focusBuilder=null;af=false;hasLight=false;lit=false;
+            ready=false;hasPreview=false;lastFaceTime=0;appliedNoise=appliedFace=-1;revision++;focusRun++;lightChange++;focusBuilder=null;af=false;hasLight=false;lit=false;
             if(session!=null){try{session.stopRepeating();}catch(Exception ignored){}session.close();session=null;}
             if(codec!=null){try{codec.stop();}catch(Exception ignored){}codec.release();codec=null;}
             if(input!=null){input.release();input=null;}
@@ -358,15 +478,18 @@ public class Capture extends Service {
                 if(closed||current!=this||!ready)return;
                 int previous=requested;
                 if(height==h && targetFps==nominal){
+                    if(dimMode)notice="";
+                    dimMode=false;wantedFps=nominal;
                     requested=mbps;
                     if(!adjustRate()){requested=previous;message("Encoder rejected bitrate");return;}
-                    Quality.save(Capture.this,usb,h,requested,targetFps);
+                    Quality.save(Capture.this,usb,h,requested,dimMode?wantedFps:targetFps);
                     return;
                 }
                 var map=props.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
                 if(map==null||!Arrays.asList(map.getOutputSizes(MediaCodec.class)).contains(new Size(height*16/9,height))){
                     message("Resolution unavailable on this camera");return;
                 }
+                wantedFps=nominal;dimMode=false;switchTime=SystemClock.elapsedRealtime();autoEv=0;
                 lastHeight=h;lastRate=previous;lastFps=targetFps;notice="";
                 rebuild(height,mbps,nominal);
             });
@@ -409,7 +532,7 @@ public class Capture extends Service {
             highSpeed=false;sensorFps=targetFps;
             if(targetFps!=60)return;
             var normal=props.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
-            if(normal!=null && Arrays.stream(normal).anyMatch(r->r.getLower()==60 && r.getUpper()==60))return;
+            if(normal!=null && Arrays.stream(normal).anyMatch(r->r.getLower()>=30 && r.getUpper()==60))return;
             var map=props.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
             Size size=new Size(w,h);
             if(Build.VERSION.SDK_INT>=29 && map!=null && Arrays.asList(map.getHighSpeedVideoSizes()).contains(size)
@@ -556,11 +679,11 @@ public class Capture extends Service {
                             if(s instanceof CameraConstrainedHighSpeedCaptureSession fast)
                                 fast.setRepeatingBurst(fast.createHighSpeedRequestList(req.build()),null,handler);
                             else {
-                                s.setRepeatingRequest(req.build(),null,handler);
+                                s.setRepeatingRequest(req.build(),faces,handler);
                                 focusBuilder=req;
                                 af=continuous && has(props.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES),CaptureRequest.CONTROL_AF_MODE_AUTO);
                             }
-                            focusBuilder=req;
+                            focusBuilder=req;hasPreview=withPreview;
                             appliedLook=appliedEv=0;
                             cameraLook();
                             hasLight=Boolean.TRUE.equals(props.get(CameraCharacteristics.FLASH_INFO_AVAILABLE));
@@ -579,7 +702,7 @@ public class Capture extends Service {
         void repeat(CaptureRequest.Builder req,CameraCaptureSession.CaptureCallback cb)throws CameraAccessException{
             if(session instanceof CameraConstrainedHighSpeedCaptureSession fast)
                 fast.setRepeatingBurst(fast.createHighSpeedRequestList(req.build()),cb,handler);
-            else session.setRepeatingRequest(req.build(),cb,handler);
+            else session.setRepeatingRequest(req.build(),cb==null?faces:cb,handler);
         }
         int appliedLook,appliedEv;
         // Apply supported Camera2 looks to preview and encoder together.
@@ -587,7 +710,25 @@ public class Capture extends Service {
             int[] values=effects.getValues();
             if(closed || session==null || focusBuilder==null || values==null)return;
             int look=values[48],ev=values[49];
-            if(look==appliedLook && ev==appliedEv)return;
+            if(!highSpeed){
+                if(values[50]==0 || values[49]!=0)autoEv=0;
+                ev+=autoEv;
+                int[] modes=props.get(CameraCharacteristics.STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES);
+                int detector=values[51]==0?0:has(modes,2)?2:has(modes,1)?1:0;
+                int[] noiseModes=props.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES);
+                int noise=values[50]!=0 && targetFps==30 && autoEv>0 && has(noiseModes,2)?2:has(noiseModes,1)?1:0;
+                if(detector!=appliedFace || noise!=appliedNoise){
+                    try{
+                        if(has(modes,detector))focusBuilder.set(CaptureRequest.STATISTICS_FACE_DETECT_MODE,detector);
+                        if(has(noiseModes,noise))focusBuilder.set(CaptureRequest.NOISE_REDUCTION_MODE,noise);
+                        repeat(focusBuilder,null);appliedFace=detector;appliedNoise=noise;
+                        if(values[51]==0 && lastFaceTime!=0)clearFace();
+                    }catch(Exception ignored){
+                        focusBuilder.set(CaptureRequest.STATISTICS_FACE_DETECT_MODE,null);
+                        focusBuilder.set(CaptureRequest.NOISE_REDUCTION_MODE,null);
+                    }
+                }
+            }
             if(highSpeed || !has(props.get(CameraCharacteristics.CONTROL_AVAILABLE_EFFECTS),look))look=0;
             Range<Integer> range=props.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE);
             ev=highSpeed || range==null?0:range.clamp(ev);
@@ -602,7 +743,7 @@ public class Capture extends Service {
                 }
             }
             if(values[48]!=appliedLook)effects.update(48,appliedLook);
-            if(values[49]!=appliedEv)effects.update(49,appliedEv);
+            if(autoEv==0 && values[49]!=appliedEv)effects.update(49,appliedEv);
         }
         void light(boolean on){
             handler.post(()->{
@@ -634,10 +775,17 @@ public class Capture extends Service {
         void focus(float u,float v){
             handler.post(()->{
                 if(closed||!ready)return;
+                if(highSpeed && wantedFps==60 && effects.getRecording()!=2 && !lit){
+                    changeForLight(true);notice="  •  30 FPS for focus";
+                    handler.postDelayed(()->{if(!highSpeed && ready)focus(u,v);},1100);
+                    return;
+                }
                 if(!af || highSpeed || focusBuilder==null){message(highSpeed?"Camera managed focus at high speed. Use 30 FPS for tap focus.":"Focus unavailable on this lens");return;}
+                manualUntil=SystemClock.elapsedRealtime()+3200;lastFaceTime=0;
                 long token=++focusRun;
                 try{
                     CaptureRequest.Builder req=focusBuilder;
+                    req.set(CaptureRequest.CONTROL_AE_REGIONS,null);
                     req.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_CANCEL);
                     session.capture(req.build(),null,handler);
                     android.graphics.Rect a=props.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE);
@@ -669,9 +817,10 @@ public class Capture extends Service {
                         focusBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_CANCEL);
                         session.capture(focusBuilder.build(),null,handler);
                         focusBuilder.set(CaptureRequest.CONTROL_AF_REGIONS,null);
+                        focusBuilder.set(CaptureRequest.CONTROL_AE_REGIONS,null);
                         focusBuilder.set(CaptureRequest.CONTROL_AF_MODE,CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO);
                         focusBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
-                        session.setRepeatingRequest(focusBuilder.build(),null,handler);
+                        repeat(focusBuilder,null);
                     }catch(Exception e){message("Restart video to reset focus");}
                 },3000);
             });
@@ -715,11 +864,11 @@ public class Capture extends Service {
                     b.get(slot,head,info.size);
                     prev=info.presentationTimeUs;needIDR=false;
                     if(!ready){
-                        Quality.save(Capture.this,usb,h,requested,targetFps);
+                        Quality.save(Capture.this,usb,h,requested,dimMode?wantedFps:targetFps);
                         lastHeight=0;ready=true;
                     }
                     if(!pending.offer(new Packet(slot,head+info.size,key,prev,h,requested,applied,rotation(),targetFps))){
-                        dropped++;free.offer(slot);keyframe();return;
+                        dropped++;cooldown=SystemClock.elapsedRealtime()+3000;free.offer(slot);keyframe();return;
                     }
                     if(firstPts<0)firstPts=prev;
                     frameCount++;

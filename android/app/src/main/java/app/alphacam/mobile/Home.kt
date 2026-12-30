@@ -99,7 +99,9 @@ class Home : ScannerActivity() {
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(dark))
         if(Capture.current==null && !Capture.paused){
             val prefs=getSharedPreferences("video",0)
-            Capture.mode=prefs.getInt("sendMode",0).coerceIn(0,2)
+            // Microphone consent is local to this session, including pause and resume.
+            if(savedInstanceState==null)Capture.mode=0
+            if(prefs.contains("sendMode"))prefs.edit().remove("sendMode").apply()
             Capture.boost=prefs.getBoolean("voiceBoost",true)
         }
         if(Capture.peer==null) Capture.peer=Pairing.load(this)
@@ -251,6 +253,23 @@ class Home : ScannerActivity() {
         }
         video.setTransform(transform)
     }
+    private var tracker:LookTracker?=null
+    private var trackingTick=object:Runnable{
+        override fun run(){
+            val link=Capture.current
+            val v=link?.effects?.values
+            if(!onScreen || link==null || v==null || !link.effects.extended || Capture.mode==2 ||
+                (v[51]!=2 && v[55]==0 && v[56]==0 && v[57]==0 && v[58]==0 && v[59]==0 && v[61]==0)){
+                link?.effects?.detectorWarning=false
+                tracker?.close();tracker=null
+                return
+            }
+            if(tracker==null)tracker=LookTracker()
+            if(scanner==null && link.ready)tracker?.sample(video,link,vertical)
+            ui.postDelayed(this,65)
+        }
+    }
+    private val sceneMeter by lazy { SceneMeter() }
     private var portraitWorker:Portrait?=null
     private val portraitTick=object:Runnable{
         override fun run(){
@@ -260,7 +279,7 @@ class Home : ScannerActivity() {
             if(values!=null && values[1]==1 && (values[0] in 1..5 || values[2]>0)){
                 if(portraitWorker==null)portraitWorker=Portrait()
                 portraitWorker?.sample(video,link,scanner==null && Capture.mode!=2)
-                ui.postDelayed(this,60)
+                ui.postDelayed(this,if(values[54]==2)42 else 70)
             }else{
                 portraitWorker?.close()
                 portraitWorker=null
@@ -268,6 +287,7 @@ class Home : ScannerActivity() {
         }
     }
 
+    private val effectHelp by lazy {assets.open("effects.txt").bufferedReader().use{it.readLines()}}
     private fun studio(link:StudioLink){
         val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(px(20),px(6),px(20),px(12))}
         val tabs=RadioGroup(this).apply{orientation=RadioGroup.HORIZONTAL}
@@ -279,13 +299,15 @@ class Home : ScannerActivity() {
         }
         fun page(tab:Int){
             items.removeAllViews();update.clear()
+            if(tab==4)StudioLink.scenes.forEachIndexed{i,name->button(name){link.update(-4,i)}}
             if(tab==2)StudioLink.voices.forEachIndexed{i,name->button(name){link.update(-1,i)}}
             if(tab==3){
                 button("Start recording on PC"){link.update(-2,1)}
                 button("Stop recording"){link.update(-2,0)}
             }
             val indices=when(tab){
-                0->(0..7).toList()+44
+                0->(0..7).toList()+44+(if(link.extended)listOf(54,55) else emptyList())
+                4->listOf(50,51,53,52,56,57,58,59,60,61)
                 1->listOf(48,49)+(8..19).toList()+listOf(42,43,45,46,47)
                 2->(20..34).toList()
                 else->(35..41).toList()
@@ -311,12 +333,19 @@ class Home : ScannerActivity() {
                     override fun onStopTrackingTouch(s:SeekBar){dragging=false;link.update(i,s.progress+d.min)}
                 })
                 update.add{values->if(!dragging){show(values[i]);slider.progress=values[i]-d.min}}
-                items.addView(label);items.addView(slider)
+                val line=LinearLayout(this)
+                line.gravity=Gravity.CENTER_VERTICAL
+                line.addView(label,LinearLayout.LayoutParams(0,-2,1f))
+                line.addView(action("ⓘ"){
+                    AlertDialog.Builder(this).setTitle(d.label).setMessage(effectHelp[i])
+                        .setPositiveButton("OK",null).openDark()
+                }.apply{contentDescription="About "+d.label},LinearLayout.LayoutParams(px(48),px(48)))
+                items.addView(line);items.addView(slider)
             }
             link.values?.let{v->update.forEach{it(v)}}
             styleText(items)
         }
-        listOf("Scene","Color","Voice","Record").forEachIndexed{i,name->
+        listOf("Scene","Color","Voice","Record","Smart").take(if(link.extended)5 else 4).forEachIndexed{i,name->
             tabs.addView(RadioButton(this).apply{id=600+i;text=name;minHeight=px(48);textSize=13f})
         }
         box.addView(HorizontalScrollView(this).apply{addView(tabs)})
@@ -386,7 +415,7 @@ class Home : ScannerActivity() {
         send.check(300+Capture.mode)
         box.addView(send)
         textLine(if(active!=null)"Stop streaming to change the microphone. "+(active.voice?.source?:"")
-            else "Your choice is saved. The mic only starts when you tap Start mic or Start with mic.")
+            else "New sessions start with video only. To share sound this session, save a mic mode and tap Start mic or Start with mic.")
         val boost=CheckBox(this).apply{setText(R.string.voice_boost);isChecked=Capture.boost;minHeight=px(48)}
         box.addView(boost)
         textLine("48 kHz mono   /   Opus 320 kbps\nRequests a 24 bit stereo input. Uses the format available on this phone. Noise reduction is on Windows.")
@@ -409,7 +438,7 @@ class Home : ScannerActivity() {
             .setNegativeButton("Cancel",null).setPositiveButton("Save"){_,_->
                 if(active==null && Capture.current==null)Capture.mode=send.checkedRadioButtonId-300
                 Capture.boost=boost.isChecked
-                prefs.edit().putInt("sendMode",Capture.mode).putBoolean("voiceBoost",Capture.boost).putBoolean("preferWifi",prefer.isChecked).putBoolean("dimStart",dimStart.isChecked).apply()
+                prefs.edit().putBoolean("voiceBoost",Capture.boost).putBoolean("preferWifi",prefer.isChecked).putBoolean("dimStart",dimStart.isChecked).apply()
                 if(Capture.current!=null)brightness(dimStart.isChecked)
             }.openDark()
     }
@@ -491,9 +520,15 @@ class Home : ScannerActivity() {
     private val refresh=object:Runnable{
         override fun run(){
             val live=Capture.current!=null
+            if(onScreen && scanner==null) Capture.current?.let{sceneMeter.read(video,it)}
+            if(onScreen && tracker==null)trackingTick.run()
             if(onScreen && portraitWorker==null)portraitTick.run()
             if(!onScreen && portraitWorker!=null){portraitWorker?.close();portraitWorker=null}
-            if(live && Capture.portrait!=vertical)selectOrientation(Capture.portrait)
+            if(live && Capture.portrait!=vertical){
+                Capture.current?.effects?.mask?.set(null)
+                Capture.current?.effects?.tracking?.set(null)
+                selectOrientation(Capture.portrait)
+            }
             if(live!=streaming){
                 streaming=live
                 brightness(live && getSharedPreferences("video",0).getBoolean("dimStart",false))
@@ -518,7 +553,7 @@ class Home : ScannerActivity() {
                 meterText.showText(if(voice==null)"Mic off   •   $gain\nFor calls, select CABLE Output in Windows"
                     else "$level   •   $gain\n${voice.source}\nFor calls, select CABLE Output in Windows")
             }
-            info.showText(Capture.status+if(voice!=null && Capture.mode==1)"   •   $level" else "")
+            info.showText(Capture.status+(if(Capture.current?.effects?.detectorWarning==true)"   •   Tracking unavailable" else "")+if(voice!=null && Capture.mode==1)"   •   $level" else "")
             settingsButton.showText(if(Capture.current?.effects?.recording==2)"Settings   •   Recording" else if(live && Capture.current?.lit==true)"Settings   •   Flash on" else "Settings")
             settingsButton.isEnabled=!scanning
             val light=Capture.current
@@ -598,6 +633,7 @@ class Home : ScannerActivity() {
     override fun onResume(){super.onResume();onScreen=true;Capture.visible=true;orientPreview(video.width,video.height)}
     override fun onPause(){
         onScreen=false;Capture.visible=false
+        ui.removeCallbacks(trackingTick);tracker?.close();tracker=null
         ui.removeCallbacks(portraitTick)
         portraitWorker?.close();portraitWorker=null
         Capture.current?.let{if(it.closed || (it.retry && !it.sentVideo))it.finishFromScreen(false)}

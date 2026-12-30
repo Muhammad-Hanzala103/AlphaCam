@@ -56,7 +56,40 @@ internal sealed class Effects {
         new("Gamma %",50,180,100),
         new("Phone look",0,8,0,"Off|Mono|Negative|Solarize|Sepia|Posterize|Whiteboard|Blackboard|Aqua"),
         new("Phone EV steps",-6,6,0),
+        new("Adaptive light",0,1,1),
+        new("Focus tracking",0,2,1,"Off|Camera face|Face and eyes"),
+        new("WiFi auto cap Mbps",2,24,10),
+        new("WiFi policy",0,1,0,"Motion adaptive|Save data"),
+        new("Portrait detail",0,2,2,"Light|Balanced|Hair and hands"),
+        new("Chair cleanup",0,100,0),
+        new("Auto framing",0,2,0,"Off|Center me|Close up"),
+        new("Skin softness",0,100,0),
+        new("Eye contact",0,100,0),
+        new("Hand reactions",0,1,0),
+        new("Eye line guide",0,1,0),
+        new("Face style",0,3,0,"Original|Natural|Warm studio|Cool daylight"),
     ];
+    public static readonly string[] Help=LoadHelp();
+    static string[] LoadHelp(){
+        using var stream=typeof(Effects).Assembly.GetManifestResourceStream("effects.txt")!;
+        using var reader=new StreamReader(stream);
+        return reader.ReadToEnd().Split(['\r','\n'],StringSplitOptions.RemoveEmptyEntries);
+    }
+    public static readonly string[] Scenes=["Everyday call","Low light","Portrait studio","Shared WiFi","Reactions"];
+    public Effects Scene(int index){
+        if((uint)index>=Scenes.Length)throw new InvalidDataException("Unknown camera mode");
+        // Keep recording, voice and manual color settings intact.
+        var v=(int[])Values.Clone();
+        foreach(int i in new[]{0,1,2,3,13,42,43,49,50,51,52,53,54,55,56,57,58,59,60,61})v[i]=Dials[i].Value;
+        switch(index){
+            case 0:v[51]=2;v[56]=1;v[61]=1;break;
+            case 1:v[51]=2;v[2]=35;v[57]=16;v[61]=2;break;
+            case 2:v[0]=1;v[1]=1;v[51]=2;v[55]=25;v[56]=1;v[57]=24;v[61]=1;break;
+            case 3:v[52]=4;v[53]=1;v[54]=0;break;
+            case 4:v[51]=2;v[59]=1;v[56]=1;v[61]=1;break;
+        }
+        return new(v);
+    }
     public static readonly int[][] Presets=[[0,-80,-80,0,4,0,5,80,0,0,0,0,0,0,0],[4,-56,-44,-18,3,-2,6,105,85,1,2,1,25,0,1],[6,-48,-39,-21,4,-3,3,70,110,-2,3,1,50,0,1],[3,-65,-54,-14,2,-1,10,140,60,3,0,2,20,0,0]];
     public static readonly string[] Voices=["Original","Podcast","Clear calls","Warm studio"];
     public static readonly Effects Default=new(Dials.Select(d=>d.Value).ToArray());
@@ -72,7 +105,7 @@ internal sealed class Effects {
         for(int i=0;i<v.Length;i++){
             var d=Dials[i];
             if(v[i]<d.Min || v[i]>d.Max)throw new InvalidDataException("Invalid "+d.Name);
-            if((i<20 || i is >=42 and <=47) && d.Value!=v[i])Video=true;
+            if((i<20 || i is >=42 and <=47 or >=56 and <=59 or 61) && d.Value!=v[i])Video=true;
         }
         static float Db(int n)=>MathF.Pow(10,n/20f);
         if(!v.AsSpan(20,14).SequenceEqual(Presets[0].AsSpan(0,14))){
@@ -90,12 +123,17 @@ internal sealed class Effects {
         if((uint)index>=Dials.Length)throw new InvalidDataException("Unknown effect");
         int[] copy=(int[])Values.Clone();copy[index]=value;return new(copy);
     }
-    public byte[] Packet(long session,int status){
-        byte[] packet=new byte[24+Values.Length*4];
+    public byte[] Packet(long session,int status,bool extended=false){
+        int count=extended?Values.Length:50;
+        byte[] packet=new byte[24+count*4];
+        // Legacy readers ignore the two reserved words. Wait for a capability reply
+        // before sending anything beyond the original 50 values.
+        BinaryPrimitives.WriteInt32BigEndian(packet.AsSpan(12),8);
+        BinaryPrimitives.WriteInt32BigEndian(packet.AsSpan(16),count);
         BinaryPrimitives.WriteInt64BigEndian(packet,session);
         BinaryPrimitives.WriteInt32BigEndian(packet.AsSpan(8),status);
         BinaryPrimitives.WriteInt32BigEndian(packet.AsSpan(20),6);
-        for(int i=0;i<Values.Length;i++)BinaryPrimitives.WriteInt32BigEndian(packet.AsSpan(24+i*4),Values[i]);
+        for(int i=0;i<count;i++)BinaryPrimitives.WriteInt32BigEndian(packet.AsSpan(24+i*4),Values[i]);
         return packet;
     }
 }

@@ -22,9 +22,10 @@ internal sealed class PortraitModel:IDisposable {
         if(Failed || work!=null || now<next)return;
         // Copy only the model input before releasing the decoder buffer.
         for(int y=0;y<256;y++){
-            int row=(y*h/256)*w;
+            int sourceY=y*h/256;
+            int row=sourceY*w;
             for(int x=0;x<256;x++){
-                int col=x*w/256,uv=w*h+row/2+(col&~1),i=256*y+x;
+                int col=x*w/256,uv=w*h+(sourceY/2)*w+(col&~1),i=256*y+x;
                 float l=(src[row+col]-16)*1.164f,u=src[uv]-128,v=src[uv+1]-128;
                 pixels[i]=Math.Clamp((l+1.793f*v)/255,0,1);
                 pixels[i+65536]=Math.Clamp((l-.213f*u-.533f*v)/255,0,1);
@@ -57,18 +58,25 @@ internal sealed class PortraitModel:IDisposable {
 
 internal sealed class Mixer:IDisposable {
     [DllImport("AlphaCore")] static extern void ac_picture(byte[] src,[Out]byte[] dst,int width,int height,
-        int[] p,byte[] tone,byte[]? mask,byte[]? background,byte[]? photo,int scroll,int cosine,int sine);
+        int[] p,byte[] tone,byte[]? mask,byte[]? background,byte[]? photo,int scroll,int cosine,int sine,byte[]? guide);
     [DllImport("AlphaCore")] static extern void ac_blur(byte[] src,[Out]byte[] tmp,[Out]byte[] dst,int width,int height,int radius);
     readonly StudioBus bus;
+    readonly SmartFrame smart=new();
     PortraitModel? ai;
     byte[]? output,blur,temp,photo,tone;
     string? imageName,lutName;
     Backdrop? movie;
-    long nextBlur;
+    long nextBlur,lastLocal;
     int width,height,delayCount;
+
     readonly Queue<byte[]> history=new();
     public Mixer(StudioBus bus){this.bus=bus;}
+    public void Suspend(){
+        if(output!=null)Dispose();
+        bus.Mask=null;bus.Tracking=null;
+    }
     public void Dispose(){
+        smart.Reset(bus);
         ai?.Dispose();ai=null;movie?.Dispose();movie=null;history.Clear();
         output=blur=temp=photo=tone=null;imageName=lutName=null;delayCount=0;nextBlur=0;
     }
@@ -78,23 +86,30 @@ internal sealed class Mixer:IDisposable {
             if(output!=null)Dispose();
             bus.Note="";return source;
         }
-        if(w!=width || h!=height){Dispose();width=w;height=h;}
+        if(w!=width || h!=height){if(width!=0){bus.Mask=null;bus.Tracking=null;}Dispose();width=w;height=h;}
         int length=w*h*3/2;
         output??=new byte[length];
         long now=Environment.TickCount64;
-        var v=fx.Values;
+        var v=smart.Frame(bus,fx.Values,w,h,now);
         var files=bus.Files;
         string note="";
-        bool mobile=fx.Portrait && v[1]==1 && bus.Mask!=null && now-bus.MaskTime<650;
-        if(!fx.Portrait || mobile){ai?.Dispose();ai=null;}
-        else {
+        bool mobile=fx.Portrait && v[1]==1 && bus.Mask!=null && now-bus.MaskTime<(v[54]==2?270:460);
+        if(!fx.Portrait || (mobile && now-lastLocal>3500)){ai?.Dispose();ai=null;}
+        else if(!mobile){
+            lastLocal=now;
             ai??=new();
-            ai.Sample(source,w,h,adaptive<30?164:72);
+            ai.Sample(source,w,h,adaptive<30?112:v[54]==2?36:v[54]==1?68:130);
             if(ai.Failed)note="Portrait model unavailable";
             else if(ai.Current==null)note="Starting portrait AI";
             else if(v[1]==1)note="PC fallback • Open phone preview";
         }
         byte[]? mask=mobile?bus.Mask:ai?.Current;
+        if(mask==null && fx.Portrait && v[1]==1 && now-bus.MaskTime<650)mask=bus.Mask;
+        byte[]? guide=null;
+        if(mask!=null && (v[54]==2 || v[55]>0)){
+            mask=smart.Refine(mask,source,w,h,v[55]);
+            if(v[54]==2 && adaptive>=25)guide=smart.Luma;
+        }
         bool needPhoto=fx.Fill==1 || v[17]!=0 || v[46]!=0;
         string? selected=needPhoto?files.Photo:null;
         if(selected!=imageName){
@@ -117,14 +132,16 @@ internal sealed class Mixer:IDisposable {
             if(now>=nextBlur){
                 temp??=new byte[length];blur??=new byte[length];
                 ac_blur(source,temp,blur,w,h,v[3]*6);
-                nextBlur=now+(adaptive<30?140:65);
+                long cost=Environment.TickCount64-now;
+                nextBlur=now+Math.Max(Math.Min(155,3*cost),adaptive<30?104:v[54]==2?35:v[54]==1?64:115);
             }
             background=blur;
         }else{blur=temp=null;nextBlur=0;}
         int shift=(int)((now*v[15]/100%w+w)%w)&~1;
         double angle=v[18]*Math.PI/180;
         ac_picture(source,output,w,h,v,tone??fx.Tone,mask,background,v[17]!=0 || v[46]!=0?photo:null,shift,
-            (int)Math.Round(Math.Cos(angle)*v[10]*2.56),(int)Math.Round(Math.Sin(angle)*v[10]*2.56));
+            (int)Math.Round(Math.Cos(angle)*v[10]*2.56),(int)Math.Round(Math.Sin(angle)*v[10]*2.56),guide);
+        smart.Finish(output,w,h,v,now);
         int count=Math.Min((v[16]*fps+500)/1000,32*1024*1024/length);
         if(count!=delayCount){history.Clear();delayCount=count;}
         bus.Note=note;

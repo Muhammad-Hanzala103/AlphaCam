@@ -9,7 +9,7 @@ The public downloads contain the runtime files. This guide is for contributors b
 * LLVM MinGW UCRT x64 with clang 23 and LLD. The build was tested with the 20261215 package. Set LLVM_MINGW to its extracted directory. The scripts also recognize .work/llvm-mingw-20261215-ucrt-x86_64.
 * Rust 1.91.1 for the x64 Windows MSVC host with the Android targets below. The Windows Rust library uses rustc, rust lld and the LLVM MinGW import library tool. Windows supplies winsqlite3.dll.
 * FFmpeg with DirectShow, AAC and libx264 and ffprobe for tests. FFmpeg is required for recording and looping backgrounds only. The paired camera, portrait processing and voice rack work independently.
-* Run scripts/model.ps1 before a standalone Gradle or .NET build. It verifies the pinned portrait model and Android dependency notices. The full build calls it automatically. Microsoft ONNX Runtime is restored by NuGet and Gradle.
+* Run scripts/model.ps1 before a standalone Gradle or .NET build. It verifies the pinned portrait, face and hand models and Android dependency notices. The full build calls it automatically. Microsoft ONNX Runtime is restored by NuGet and Gradle.
 
 Tool sources include [Android Studio](https://developer.android.com/studio), [Microsoft .NET](https://dotnet.microsoft.com/download/dotnet/10.0), [LLVM MinGW](https://github.com/mstorsjo/llvm-mingw/releases), [rustup](https://rustup.rs) and [FFmpeg](https://ffmpeg.org/download.html).
 
@@ -65,3 +65,9 @@ Get-FileHash release/AlphaCam.apk,release/AlphaCamWindows.zip
 ```
 
 Check that the package reports minimum SDK 26 and the four ABIs. Confirm that each ABI has both libalpha.so and libalphavoice.so. Test installation and the lamp on a supported phone before claiming hardware coverage.
+
+### Camera checks
+
+Run `rustc --edition 2021 --test android/rust/stream.rs -o .work/policy-tests.exe` and `.work/policy-tests.exe` for exposure limits, automatic WiFi sharing and manual rate protection. Run the Windows core checks with AlphaCore.dll beside Checks.dll. They verify original and extended studio packets, crop, tracker expiration, hand overlays, face color and bounded gaze adjustment using synthetic inputs. Keep the original 50 indices intact. Only send 62 controls after the phone acknowledges the capability greeting.
+
+Before a camera comparison, verify video only mode and use a nonprivate test target. Compare 1080p30 with 1080p60 under the same lighting. Test a dark and bright transition, near and far refocusing, finger motion across hair, a mirror and rotated crop, all three gestures and tracking loss. Measure actual output FPS and target separately. Synthetic checks do not establish real camera performance.

@@ -1,8 +1,8 @@
-# AlphaCam 0.9.1
+# AlphaCam 0.10.0
 
 ## Live studio
 
-Install Windows 0.9.1 first, then Android 0.9.1. Older phones can still stream to this Windows receiver. The updated phone requires the new receiver to verify its certificate before pairing. Existing trusted pairs keep their credentials. On Android 17 or later allow local network access for WiFi. USB remains available without this permission. Begin a paired stream. In Android Settings tap **Live filters and recording**. In Windows Settings use **Background**, **Video filters**, **Voice rack** or **Recording**. Changes in these sections apply immediately. Windows sends the current settings when the phone connects and confirms changes from either screen. The studio resets when the PC app exits. File selection and recording permission stay on Windows.
+Install Windows 0.10.0 first, then Android 0.10.0. Older phones can still stream to this Windows receiver. The updated phone requires the new receiver to verify its certificate before pairing. Existing trusted pairs keep their credentials. On Android 17 or later allow local network access for WiFi. USB remains available without this permission. Begin a paired stream. In Android Settings tap **Live filters and recording**. In Windows Settings use **Background**, **Video filters**, **Voice rack** or **Recording**. Changes in these sections apply immediately. Windows sends the current settings when the phone connects and confirms changes from either screen. The studio resets when the PC app exits. File selection and recording permission stay on Windows.
 
 | Section | What to try |
 | --- | --- |
@@ -12,6 +12,26 @@ Install Windows 0.9.1 first, then Android 0.9.1. Older phones can still stream t
 | Tone | Try film, contrast or shadow lift. Import a 1D .cube file for a luminance curve. The curve averages RGB channels and replaces exposure and gamma adjustments. 3D LUTs and OBS plugin binaries are unsupported. |
 | Voice rack | Start with Original, Podcast, Clear calls or Warm studio. Adjust gain, high pass, three band EQ, de esser, gate, expander, compression, attack, release, polarity, limiter and pause noise reduction. Gate and expander switch off at the minimum. Microphone mute and cable routing are separate. |
 | Sync | Render delay buffers up to 200 ms with a 32 MiB queue cap. Recording audio offset delays recorded audio. Stop recording before rotating the phone or changing stream format. |
+
+### Smart camera
+
+Start video and open **Settings → Smart camera** on Windows or **Settings → Live filters and recording → Smart** on Android. Use the info button beside any control to see what it changes. The five camera presets leave voice and recording settings alone.
+
+| Mode | Best for | What changes |
+| --- | --- | --- |
+| Everyday call | One person moving around | Face and eye focus, centering and natural color |
+| Low light | An indoor desk | Exposure assistance, subject light and subtle smoothing |
+| Portrait studio | An uncluttered shot | Phone segmentation, edge refinement, blur and gentle reframing |
+| Shared WiFi | A busy network | Video target of 2 to 4 Mbps in Auto, with lighter portrait settings |
+| Reactions | Casual calls | Hand stickers, centering and face color |
+
+**Focus and light.** Keep the phone preview visible. Tap the phone or click within the Windows picture to meter focus on a supported lens. Continuous focus resumes after three seconds. Camera face uses hardware detection where available. Face and eyes adds landmark tracking. High speed capture may switch to 30 FPS for a tap. Adaptive light uses measured brightness, highlights and supported noise reduction. It can switch a dark 60 FPS scene to 30 and retry 60 after sustained brighter light. Automatic changes pause while recording or using flash. The phone cannot promise a fixed frame rate on every camera.
+
+**Bandwidth.** Select Auto bitrate before using the WiFi policy. Motion adaptive raises the target gradually, up to the chosen cap, and backs off when writes or queues slow down. The default cap is 10 Mbps. Manual video targets still take priority, subject to heat and codec limits. A cap covers encoded video, excluding protocol overhead, audio and optional masks. Choose PC portrait processing to save additional WiFi traffic.
+
+**Portrait and reactions.** Hair and hands favors frequent segmentation and edges guided by picture brightness. Use Balanced or Light to reduce processing. Chair cleanup weakens uncertain regions beside the body. It can affect sleeves and cannot reliably separate every chair. Face style, skin softness, framing and eye contact use one tracked face. Eye contact is a subtle local correction for small gaze offsets. It cannot recreate a face turned sideways. The eye line guide appears only on the Windows preview. Hold a heart with both hands, a peace sign or a thumbs up, then release before repeating. Avoid scrolling the picture while using tracking. Keep phone preview visible. Tracking and segmentation are estimates and may fail with occlusion or low contrast.
+
+**Privacy.** Each fresh launch starts with video only. Optional Google MediaPipe models run locally on the phone. During the paired session, the receiver can request tracking. Compact face positions and reaction events travel over the same encrypted link as the video. They are used in memory. Visible effects can appear in recordings. Use Off for tracking effects when they are not needed.
 
 The phone applies supported camera looks before encoding. Portrait AI can run on either device. Composition, tone processing and the voice rack run on Windows. The phone preview does not display the complete composite. An unfiltered image can cross the paired link. Subject segmentation can miss edges or people. Do not rely on it for privacy. The camera uses opaque NV12, so for transparency select **Remove to green** and add a chroma key in OBS.
 
@@ -52,7 +72,7 @@ Open Settings on the phone and tap the current resolution or Bitrate. Select 720
 
 During a live stream, use the Resolution and Bitrate menus under Settings, Camera on Windows, then press Apply. The phone confirms its settings. A resolution change briefly pauses the video while the camera reconfigures. The virtual camera output keeps the format chosen by the receiving app.
 
-At 1080p and 60 FPS, Auto targets 24 Mbps over WiFi and 28 Mbps over USB. At 1080p and 30 FPS the target is 16 Mbps. At 720p targets are 12 and 8 Mbps respectively. Heat and codec limits may reduce a requested rate. Auto also backs off on a slow link. Actual video throughput varies with content and packet timing.
+For USB, Auto targets 28 Mbps at 1080p60, 16 Mbps at 1080p30 and 12 or 8 Mbps at 720p60 or 720p30. See Smart camera for WiFi.
 
 Use bright light for 60 FPS. On supported Xiaomi cameras the phone uses high speed capture and lets the camera handle focus. At 30 FPS tap the preview or choose Refocus in Windows on autofocus lenses. Continuous autofocus resumes after three seconds. Choose To portrait or To landscape in Windows to change the phone as well. Turn the physical phone to match.
 
@@ -60,7 +80,7 @@ In the Windows receiver, Settings and General control the local preview rate. Ch
 
 ## Phone microphone
 
-Stop streaming before changing media. On the phone open Settings and choose Video only, Video and microphone, or Microphone only. Save, then tap Start mic or Start with mic and allow microphone access if requested. The app remembers the selected mode. Voice boost on the phone raises quiet input by up to 24 dB before encoding. Turn it off for original levels. In microphone only mode, watch the peak level on both screens while you speak. Audio uses Opus at 48 kHz with a 320 kbps mono packet budget. The app prefers the built in stereo input and mixes to mono. Actual channel routing and precision depend on Android. The live Settings panel reports the available input. Audio is saved only when recording is started.
+Stop streaming before changing media. On the phone open Settings and choose Video only, Video and microphone, or Microphone only. Save, then tap Start mic or Start with mic and allow microphone access if requested. Fresh launches always start in Video only. Voice boost on the phone raises quiet input by up to 24 dB before encoding. Turn it off for original levels. In microphone only mode, watch the peak level on both screens while you speak. Audio uses Opus at 48 kHz with a 320 kbps mono packet budget. The app prefers the built in stereo input and mixes to mono. Actual channel routing and precision depend on Android. The live Settings panel reports the available input. Audio is saved only when recording is started.
 
 In a DirectShow client choose AlphaCam Mic. It offers mono PCM at 48 kHz, with a 16 bit default for compatibility and 24 bit where the client can negotiate it. For calling apps install VB Audio Cable from its publisher, turn on Use CABLE Output for calling apps under Settings, Microphone in the Windows receiver and select CABLE Output as the microphone in the call. Leave speakers on your headphones. If the cable is installed but missing, open Windows Sound and show disabled devices in both lists. Enable CABLE Input under Playback and CABLE Output under Recording. For installed but disabled devices, the Enable call devices button attempts this repair. Save settings after enabling both devices. CABLE Input is a virtual destination used by the cable. Never select it as the speaker in a call. No sound plays through the speakers automatically. The PC audio panel has a mute switch, a level indicator and optional rumble filtering and noise reduction during pauses. Muting on Windows silences outputs. Stop on the phone to end capture.
 

@@ -19,3 +19,16 @@ foreach($notice in @(
     if((Get-FileHash $local).Hash -ne $notice[2]){throw 'Invalid runtime notices'}
     Copy-Item $local $assets -Force
 }
+# Google MediaPipe float16 model bundles. Load only when a corresponding effect is active.
+foreach($entry in @(
+    @('face_landmarker','64184E229B263107BC2B804C6625DB1341FF2BB731874B0BCC2FE6544E0BC9FF'),
+    @('hand_landmarker','FBC2A30080C3C557093B5DDFC334698132EB341044CCEE322CCF8BCF3607CDE1')
+)){
+    $name=$entry[0]
+    $file=".work/$name.task"
+    if(!(Test-Path $file)){
+        Invoke-WebRequest "https://storage.googleapis.com/mediapipe-models/$name/$name/float16/1/$name.task" -OutFile $file
+    }
+    if((Get-FileHash $file).Hash -ne $entry[1]){throw "Invalid model $name"}
+    Copy-Item $file $assets -Force
+}

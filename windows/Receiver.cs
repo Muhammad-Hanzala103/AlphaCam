@@ -112,8 +112,32 @@ internal sealed class Receiver : IDisposable {
         }
         finally{writes.Release();}
     }
+    internal static void DecodeMatte(byte[] data,int count,byte[] target){
+        using var input=new MemoryStream(data,0,count,false);
+        using var zip=new System.IO.Compression.ZLibStream(input,System.IO.Compression.CompressionMode.Decompress);
+        zip.ReadExactly(target);
+        if(zip.ReadByte()!=-1)throw new InvalidDataException("Oversize matte");
+    }
     internal readonly StudioBus Studio;
     volatile bool sync;
+    public volatile bool Smart;
+    public async Task FocusAt(double u,double v){
+        using var timeout=new CancellationTokenSource(2000);
+        await writes.WaitAsync(timeout.Token).ConfigureAwait(false);
+        try{
+            SslStream dest;long session;
+            lock(gate){
+                if(!Smart || stopped || channel==null || Current==null)throw new IOException("Update both apps for point focus.");
+                dest=channel;session=sessionId;
+            }
+            byte[] data=new byte[24];
+            BinaryPrimitives.WriteInt64BigEndian(data,session);
+            BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(8),(int)Math.Round(Math.Clamp(u,0,1)*10000));
+            BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(12),(int)Math.Round(Math.Clamp(v,0,1)*10000));
+            BinaryPrimitives.WriteInt32BigEndian(data.AsSpan(20),7);
+            await dest.WriteAsync(data,timeout.Token);
+        }finally{writes.Release();}
+    }
     int dirty,writing;
     void SyncStudio(){
         if(!sync)return;
@@ -127,7 +151,7 @@ internal sealed class Receiver : IDisposable {
                     try{
                         SslStream? dest;long id;
                         lock(gate){dest=channel;id=sessionId;}
-                        if(sync && dest!=null)await dest.WriteAsync(Studio.Value.Packet(id,Studio.Status),timeout.Token);
+                        if(sync && dest!=null)await dest.WriteAsync(Studio.Value.Packet(id,Studio.Status,Smart),timeout.Token);
                     }finally{writes.Release();}
                 }
             }catch(Exception){report("Studio sync interrupted. Reconnect the phone.");}
@@ -249,7 +273,7 @@ internal sealed class Receiver : IDisposable {
                 if(listener==null && c.Client.RemoteEndPoint is IPEndPoint ep)lastPhone=ep.Address;
                 report("Phone trusted   •   Waiting for camera");
                 lock(gate){fastMode=fast;sessionId=Wire.Long(g,0);channel=controls?tls:null;}
-                sync=modernStudio;SyncStudio();
+                Smart=false;sync=modernStudio;SyncStudio();
                 Receive(tls,sessionId,controls,orientation,fast);
             }catch(Exception e) when(!stopped){
                 report(e is InvalidDataException?e.Message:
@@ -263,7 +287,7 @@ internal sealed class Receiver : IDisposable {
                     sync=false;
                     if(!stopped)Studio.Disconnect();
                     client=null;Connected=false;Current=null;channel=null;
-                    Media=Flags=0;Sound?.Dispose();Sound=null;TorchControl=false;Extended=false;
+                    Smart=false;Media=Flags=0;Sound?.Dispose();Sound=null;TorchControl=false;Extended=false;
                     Interlocked.Exchange(ref LastFrame,0);Interlocked.Exchange(ref LastSound,0);
                     Interlocked.Exchange(ref spare,null)?.Dispose();
                     if(!stopped){store.Black();preview(null);}
@@ -282,8 +306,8 @@ internal sealed class Receiver : IDisposable {
             Sound=sound=Media==0?null:new PhoneAudio();
         }
         using var mixer=new Mixer(Studio);
-        byte[] opus=new byte[800];byte[]? matte=null;
-        long window=Environment.TickCount64;int edits=0,mattes=0;
+        byte[] opus=new byte[800];byte[]? matte=null,packed=null;
+        long window=Environment.TickCount64;int edits=0,mattes=0,tracks=0;long lastHello=0;
         Decoder? active=null;
         int currentFps=30;
         bool needKey=false;
@@ -297,21 +321,43 @@ internal sealed class Receiver : IDisposable {
             if(Extended){
                 int kind=s.ReadByte();
                 if(kind<0)throw new EndOfStreamException();
-                if(sync && (kind==2 || kind==3)){
-                    if(Environment.TickCount64-window>=1000){edits=mattes=0;window=Environment.TickCount64;}
-                    if(kind==2){
+                if(sync && kind is >=2 and <=6){
+                    if(Environment.TickCount64-window>=1000){edits=mattes=tracks=0;window=Environment.TickCount64;}
+                    if(kind==4){
+                        if(++lastHello>8)throw new InvalidDataException("Repeated studio greeting");
+                        Smart=true;SyncStudio();
+                    }else if(kind==5 && Smart && Media!=2){
+                        if(++tracks>30)throw new InvalidDataException("Too many tracking updates");
+                        s.ReadExactly(header);
+                        int[] points=new int[20];
+                        for(int i=0;i<20;i++){
+                            points[i]=BinaryPrimitives.ReadUInt16BigEndian(header.AsSpan(2*i));
+                            if(points[i]>10000)throw new InvalidDataException("Invalid tracking location");
+                        }
+                        if(points[16]>3 || points[19]>1)throw new InvalidDataException("Unknown tracking data");
+                        Studio.Tracking=points;Studio.TrackingTime=Environment.TickCount64;
+                    }else if(kind==2){
                         if(++edits>120)throw new InvalidDataException("Too many studio edits");
                         s.ReadExactly(header.AsSpan(0,8));
                         int index=Wire.Int(header,0),value=Wire.Int(header,4);
                         lock(gate){
                             if(stopped)return;
                             if(index==-2 && value is 0 or 1){Studio.Record(value==1,this,true);SyncStudio();}
-                            else if(index>=-1)Studio.Set(index,value);
+                            else if((index>=-1 && index<(Smart?Effects.Dials.Length:50)) || (Smart && index==-4))Studio.Set(index,value);
                             else throw new InvalidDataException("Invalid control");
                         }
                     }else{
+                        if(kind!=3 && !(Smart && kind==6))throw new InvalidDataException("Unsupported studio packet");
                         if(++mattes>25 || Media==2)throw new InvalidDataException("Invalid portrait update");
-                        matte??=new byte[65536];s.ReadExactly(matte);
+                        matte??=new byte[65536];
+                        if(kind==3)s.ReadExactly(matte);
+                        else{
+                            s.ReadExactly(header.AsSpan(0,2));
+                            int length=BinaryPrimitives.ReadUInt16BigEndian(header);
+                            if(length==0)throw new InvalidDataException("Empty matte");
+                            packed??=new byte[65536];s.ReadExactly(packed.AsSpan(0,length));
+                            DecodeMatte(packed,length,matte);
+                        }
                         if(stopped)return;
                         Studio.Mask=matte;Studio.MaskTime=Environment.TickCount64;
                     }
@@ -373,8 +419,9 @@ internal sealed class Receiver : IDisposable {
             }
             if(ready){
                 var frame=active.Orient(turns);
-                if(!LowPower || Studio.Status==2)
+                if(!LowPower || Studio.Status==2 || Studio.Value.Video)
                     frame.Buffer=mixer.Process(frame.Buffer,frame.Width,frame.Height,currentFps,adaptiveLimit);
+                else mixer.Suspend();
                 lock(gate){
                     if(stopped)return;
                     if(Studio.Width!=0 && (Studio.Width!=frame.Width || Studio.Height!=frame.Height || Studio.Fps!=currentFps))Studio.Stop();

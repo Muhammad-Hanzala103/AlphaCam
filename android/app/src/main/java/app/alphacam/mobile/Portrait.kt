@@ -29,6 +29,8 @@ internal class Portrait {
         val now=SystemClock.elapsedRealtime()
         if(now<next || !view.isAvailable || !busy.compareAndSet(false,true))return
         active=true
+        val vertical=Capture.portrait
+        val revision=Capture.current?.revision
         val context=view.context.applicationContext
         val thermal=if(Build.VERSION.SDK_INT>=29)context.getSystemService(PowerManager::class.java).currentThermalStatus else 0
         val b=bitmap?:Bitmap.createBitmap(256,256,Bitmap.Config.ARGB_8888).also{bitmap=it}
@@ -53,11 +55,11 @@ internal class Portrait {
                     model.run(mapOf("pixel_values" to tensor)).use{result->
                         val alpha=(result[0] as OnnxTensor).floatBuffer
                         val m=ByteArray(65536){(alpha.get()*255f).toInt().coerceIn(0,255).toByte()}
-                        if(active && Capture.current?.effects===link)link.mask.set(m)
+                        if(active && Capture.current?.effects===link && vertical==Capture.portrait && Capture.current?.revision==revision)link.mask.set(m)
                     }
                 }
                 val end=SystemClock.elapsedRealtime()
-                next=end+StreamPolicy.portraitInterval(end-now,thermal)
+                next=end+maxOf(StreamPolicy.portraitInterval(end-now,thermal),if(v[53]!=0)180L else if(v[54]==0)120L else 45L)
             }catch(e:Exception){fallback(link)}
              catch(e:LinkageError){fallback(link)}
             finally {busy.set(false)}
