@@ -1,8 +1,12 @@
-# AlphaCam 0.10.0
+# AlphaCam 0.11.0
 
 ## Live studio
 
-Install Windows 0.10.0 first, then Android 0.10.0. Older phones can still stream to this Windows receiver. The updated phone requires the new receiver to verify its certificate before pairing. Existing trusted pairs keep their credentials. On Android 17 or later allow local network access for WiFi. USB remains available without this permission. Begin a paired stream. In Android Settings tap **Live filters and recording**. In Windows Settings use **Background**, **Video filters**, **Voice rack** or **Recording**. Changes in these sections apply immediately. Windows sends the current settings when the phone connects and confirms changes from either screen. The studio resets when the PC app exits. File selection and recording permission stay on Windows.
+Install Windows 0.11.0 first, then Android 0.11.0. Paired devices keep their credentials. On Android 17 or later allow local network access for WiFi. USB remains available without this permission.
+
+On your phone, tap **Camera** on the home screen. You can edit controls before you connect. The phone shows the last known values and sends only your pending edits when you reconnect. Windows supplies the other values. The live session synchronizes changes from either screen. To keep a recording private, file choices and recording permission stay on Windows. The studio resets when the Windows app exits.
+
+On Windows open **Settings → Camera**. Drag the sliders or use the arrow keys. Use **Original camera** to remove effects and return to continuous autofocus and automatic light without changing audio, recording or stream resolution. **Full frame** clears zoom and pan without changing your focus mode. These two actions work on either device.
 
 | Section | What to try |
 | --- | --- |
@@ -10,22 +14,22 @@ Install Windows 0.10.0 first, then Android 0.10.0. Older phones can still stream
 | Portrait AI | Select PC or Phone for the person mask. Keep the phone preview open for Phone mode. Windows takes over if masks stop arriving. Face light lifts the detected subject, favoring warm skin tones. It does not track individual faces. |
 | Video filters | Try the phone camera looks and exposure steps on supported lenses. The phone returns supported settings and disables these controls during constrained high speed capture. Adjust exposure, gamma, contrast, color, sharpness, zoom, pan, mirror, framing and scroll in the receiver. Choose a PNG, BMP or JPEG for a luma mask or overlay. |
 | Tone | Try film, contrast or shadow lift. Import a 1D .cube file for a luminance curve. The curve averages RGB channels and replaces exposure and gamma adjustments. 3D LUTs and OBS plugin binaries are unsupported. |
-| Voice rack | Start with Original, Podcast, Clear calls or Warm studio. Adjust gain, high pass, three band EQ, de esser, gate, expander, compression, attack, release, polarity, limiter and pause noise reduction. Gate and expander switch off at the minimum. Microphone mute and cable routing are separate. |
+| Voice filters | Start with Original, Podcast, Clear calls or Warm studio. Adjust gain, high pass, three band EQ, de esser, gate, expander, compression, attack, release, polarity, limiter and pause noise reduction. Gate and expander switch off at the minimum. Microphone mute and cable routing are separate. |
 | Sync | Render delay buffers up to 200 ms with a 32 MiB queue cap. Recording audio offset delays recorded audio. Stop recording before rotating the phone or changing stream format. |
 
 ### Smart camera
 
-Start video and open **Settings → Smart camera** on Windows or **Settings → Live filters and recording → Smart** on Android. Use the info button beside any control to see what it changes. The five camera presets leave voice and recording settings alone.
+Open **Settings → Modes** on Windows or **Camera → Modes** on Android. Select the info button for a control to learn what it changes. The five presets keep the full frame and leave voice and recording settings alone.
 
 | Mode | Best for | What changes |
 | --- | --- | --- |
-| Everyday call | One person moving around | Face and eye focus, centering and natural color |
+| Everyday call | One person moving around | Face and eye focus, natural color and full view |
 | Low light | An indoor desk | Exposure assistance, subject light and subtle smoothing |
-| Portrait studio | An uncluttered shot | Phone segmentation, edge refinement, blur and gentle reframing |
+| Portrait studio | An uncluttered shot | Phone segmentation, edge refinement, blur and natural color |
 | Shared WiFi | A busy network | Video target of 2 to 4 Mbps in Auto, with lighter portrait settings |
-| Reactions | Casual calls | Hand stickers, centering and face color |
+| Reactions | Casual calls | Hand stickers and face color |
 
-**Focus and light.** Keep the phone preview visible. Tap the phone or click within the Windows picture to meter focus on a supported lens. Continuous focus resumes after three seconds. Camera face uses hardware detection where available. Face and eyes adds landmark tracking. High speed capture may switch to 30 FPS for a tap. Adaptive light uses measured brightness, highlights and supported noise reduction. It can switch a dark 60 FPS scene to 30 and retry 60 after sustained brighter light. Automatic changes pause while recording or using flash. The phone cannot promise a fixed frame rate on every camera.
+**Focus and light.** Keep the phone preview visible. Tap the phone or click within the Windows picture to meter focus on a supported lens. Autofocus normally resumes after three seconds. Choose Lock focus to hold the distance on supported lenses. Tap again to refocus. Continuous uses hardware detection where available. Face and eyes adds landmark tracking. High speed capture may switch to 30 FPS for a tap. Auto lighting uses center weighted brightness, highlights and supported noise reduction. It can switch a dark 60 FPS scene to 30 and retry 60 after sustained brighter light. Automatic changes pause while recording or using flash. The phone cannot promise a fixed frame rate on every camera.
 
 **Bandwidth.** Select Auto bitrate before using the WiFi policy. Motion adaptive raises the target gradually, up to the chosen cap, and backs off when writes or queues slow down. The default cap is 10 Mbps. Manual video targets still take priority, subject to heat and codec limits. A cap covers encoded video, excluding protocol overhead, audio and optional masks. Choose PC portrait processing to save additional WiFi traffic.
 
@@ -33,7 +37,7 @@ Start video and open **Settings → Smart camera** on Windows or **Settings → 
 
 **Privacy.** Each fresh launch starts with video only. Optional Google MediaPipe models run locally on the phone. During the paired session, the receiver can request tracking. Compact face positions and reaction events travel over the same encrypted link as the video. They are used in memory. Visible effects can appear in recordings. Use Off for tracking effects when they are not needed.
 
-The phone applies supported camera looks before encoding. Portrait AI can run on either device. Composition, tone processing and the voice rack run on Windows. The phone preview does not display the complete composite. An unfiltered image can cross the paired link. Subject segmentation can miss edges or people. Do not rely on it for privacy. The camera uses opaque NV12, so for transparency select **Remove to green** and add a chroma key in OBS.
+The phone applies supported camera looks before encoding. Portrait AI can run on either device. Composition, tone processing and the voice filters run on Windows. The phone preview does not display the complete composite. An unfiltered image can cross the paired link. Subject segmentation can miss edges or people. Do not rely on it for privacy. The camera uses opaque NV12, so for transparency select **Remove to green** and add a chroma key in OBS.
 
 ### Record locally
 
@@ -50,7 +54,7 @@ With both apps updated and paired, launch AlphaCam on the PC and tap Start on yo
 ## First connection
 
 1. Extract AlphaCamWindows.zip to a permanent folder on Windows 10 22H2 or Windows 11 x64. Run Install.cmd once, then restart any open video clients. Launch AlphaCam.exe for subsequent sessions. Keep the app folder together.
-2. Install the signed AlphaCam.apk on a compatible Android device running Android 8.0 or later. Open Settings. Choose Landscape for a horizontal mount with the USB socket to the right, or Portrait for a vertical mount with the socket at the bottom.
+2. Install AlphaCam.apk for Android 9 and newer or AlphaCamAndroid8.apk for Android 8. Open Settings. Choose Landscape for a horizontal mount with the USB socket to the right, or Portrait for a vertical mount with the socket at the bottom.
 3. For USB use a data cable. On a phone you own, enable Developer Options by tapping the OS version repeatedly in About phone. In Additional settings open Developer options and enable USB debugging. Accept the trust prompt only for your own computer. Windows needs Google Platform Tools on PATH or in the Android SDK. Refresh the receiver and choose USB. If multiple phones are listed, choose the correct one. USB uses a private ADB tunnel, not native UVC.
 4. For WiFi, put both devices on the same local network. Connect the PC by Ethernet and choose its Ethernet adapter in AlphaCam. Tap WiFi in phone Settings. Enter the phone IP displayed on that screen in the Windows phone IP field, or leave it empty for automatic discovery. Windows connects to the phone. No inbound PC firewall rule is needed. If the phone IP changes, refresh it here. Check guest isolation and VPN routing if discovery fails.
 5. Close Settings and press Start receiver. On an unpaired phone, choose Scan PC QR, allow Camera access, scan within three minutes, then tap Start. For manual pairing, choose the same connection type on both devices and use Manual pairing. Enter the PC fingerprint on the phone and confirm only matching codes. Keep the invitation private. Allow notifications to make Stop available in the notification area.
@@ -70,7 +74,7 @@ Use the matching Windows receiver with this phone update. The Windows receiver a
 
 Open Settings on the phone and tap the current resolution or Bitrate. Select 720p or 1080p and 30 or 60 FPS. Keep Auto bitrate on or turn it off and drag the slider to select 2 to 40 Mbps. Press Apply. Choices are saved on the phone separately for USB and WiFi. Each resolution also remembers its last bitrate choice.
 
-During a live stream, use the Resolution and Bitrate menus under Settings, Camera on Windows, then press Apply. The phone confirms its settings. A resolution change briefly pauses the video while the camera reconfigures. The virtual camera output keeps the format chosen by the receiving app.
+During a live stream, use the resolution menu and bitrate slider under Settings, Camera on Windows, then press Apply. The phone confirms its settings. A resolution change briefly pauses the video while the camera reconfigures. The virtual camera output keeps the format chosen by the receiving app.
 
 For USB, Auto targets 28 Mbps at 1080p60, 16 Mbps at 1080p30 and 12 or 8 Mbps at 720p60 or 720p30. See Smart camera for WiFi.
 

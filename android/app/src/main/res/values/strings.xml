@@ -6,7 +6,6 @@
     <string name="record_failed">Recording failed. Check Windows Settings.</string>
     <string name="record_allowed">Phone recording controls enabled</string>
     <string name="record_locked">Recording controls locked on PC</string>
-    <string name="studio_status">%1$s\nChanges are live. Choose files on PC. Phone AI needs the preview open.</string>
     <string name="voice_boost">Voice boost on phone (up to 24 dB)</string>
     <string name="prefer_wifi">Prefer WiFi when opening AlphaCam</string>
     <string name="dim_screen">Dim the screen during streaming</string>

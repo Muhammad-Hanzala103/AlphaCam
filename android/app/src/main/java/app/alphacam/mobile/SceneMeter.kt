@@ -19,15 +19,17 @@ internal class SceneMeter {
         if(!link.ready || !link.hasPreview || !view.isAvailable || now<next || current==stamp)return
         next=now+360
         stamp=current
-        try {view.getBitmap(bitmap)?:return} catch(_:RuntimeException){return}
+        try {if(view.getBitmap(bitmap)!==bitmap)return} catch(_:RuntimeException){return}
         bitmap.getPixels(colors,0,32,0,0,32,18)
         var total=0
         var hot=0
+        var center=0
         for(i in colors.indices){
             val p=colors[i]
             val y=(54*(p shr 16 and 255)+183*(p shr 8 and 255)+19*(p and 255)) shr 8
             colors[i]=y
             total+=y
+            if(i%32 in 8..23 && i/32 in 4..13)center+=y
             if(y>238)hot++
         }
         val avg=total/colors.size
@@ -38,6 +40,7 @@ internal class SceneMeter {
             last[i]=colors[i]
         }
         mean=avg
-        link.meter(avg,hot*100/colors.size,(movement*250/colors.size).coerceAtMost(100))
+        // Give the subject extra weight without ignoring bright edges.
+        link.meter((avg+center/160)/2,hot*100/colors.size,(movement*250/colors.size).coerceAtMost(100))
     }
 }

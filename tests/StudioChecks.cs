@@ -4,6 +4,17 @@ static class StudioChecks {
     public static void Run(Action<bool,string> check){
         var bus=new StudioBus();
         check(Effects.Help.Length==Effects.Dials.Length && Effects.Help.All(x=>x.Length>20),"one explanation for each dial");
+        for(int mode=0;mode<Effects.Scenes.Length;mode++){
+            var result=bus.Value.Scene(mode).Values;
+            check(result[56]==0 && result[13]==100,"preset keeps full view "+mode);
+        }
+        bus.Set(51,2);bus.Set(56,2);bus.Set(13,149);bus.Set(42,12);bus.Set(43,8);bus.Set(20,3);
+        bus.Set(-5,0);
+        check(bus.Value.Values[51]==2 && bus.Value.Values[56]==0 && bus.Value.Values[13]==100 &&
+            bus.Value.Values[42]==0 && bus.Value.Values[43]==0,"full frame preserves focus");
+        bus.Set(0,1);bus.Set(57,36);bus.Set(-4,5);
+        check(!bus.Value.Video && bus.Value.Values[51]==1 && bus.Value.Values[20]==3,"original camera preserves voice");
+        bus.Set(-3,0);
         var legacy=bus.Value.Packet(1,0);
         var extended=bus.Value.Packet(1,0,true);
         check(legacy.Length==224 && Wire.Int(legacy,16)==50 && Wire.Int(legacy,20)==6,"legacy packet framing");

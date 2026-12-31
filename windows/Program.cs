@@ -53,7 +53,9 @@ sealed partial class Studio:Form {
     readonly NotifyIcon tray=new(){Text="AlphaCam   •   Idle",Icon=SystemIcons.Application};
     readonly System.Windows.Forms.Timer tick=new(){Interval=16};
     record Route(string Name,IPAddress Address,string? Serial=null, IPAddress? Mask=null){public override string ToString()=>Name;}
-    readonly ComboBox resolution=Selector(),bitrate=Selector();
+    readonly ComboBox resolution=Selector();
+    readonly TrackBar bitrate=new(){Minimum=1,Maximum=40,Value=1,TickStyle=TickStyle.None,AutoSize=false,Dock=DockStyle.Fill};
+    int SelectedRate=>bitrate.Value==1?0:bitrate.Value;
     readonly Button pin=ActionButton("Manual pairing");
     readonly TableLayoutPanel quality=new(){Dock=DockStyle.Fill,ColumnCount=3,RowCount=2,Margin=Padding.Empty};
     readonly Button apply=ActionButton("Apply",true);
@@ -71,6 +73,9 @@ sealed partial class Studio:Form {
     bool showingQR,opening,autoArmed,locked,inSettings,exiting,startHidden;
     readonly EventWaitHandle showSignal=new(false,EventResetMode.AutoReset,Program.ShowEventName);
     RegisteredWaitHandle? showWait;
+    long changedNetwork;
+    void OnNetworkChanged(object? sender,EventArgs args)=>
+        Interlocked.Exchange(ref changedNetwork,Environment.TickCount64+1500);
     ToolStripMenuItem? micMenuItem;
     ToolStripMenuItem? powerMenuItem;
     long nextScan;
@@ -141,19 +146,20 @@ sealed partial class Studio:Form {
         quality.RowStyles.Add(new RowStyle(SizeType.Absolute,22));
         quality.RowStyles.Add(new RowStyle(SizeType.Percent,100));
         quality.Controls.Add(TextLine("RESOLUTION",9,Teal,true),0,0);
-        quality.Controls.Add(TextLine("BITRATE",9,Teal,true),1,0);
+        var rateText=TextLine("Bitrate   Auto",9,Teal,true);
+        quality.Controls.Add(rateText,1,0);
+        bitrate.ValueChanged+=(_,_)=>rateText.Text="Bitrate   "+(SelectedRate==0?"Auto":SelectedRate+" Mbps");
+        bitrate.AccessibleDescription="Slide left for Auto, or choose 2 to 40 Mbps";
         resolution.Items.AddRange(["720p   /   30 FPS","1080p   /   30 FPS","720p   /   60 FPS","1080p   /   60 FPS"]);
-        bitrate.Items.Add("Auto");
-        for(int m=2;m<=40;m++)bitrate.Items.Add($"{m} Mbps");
         quality.Controls.Add(resolution,0,1);quality.Controls.Add(bitrate,1,1);quality.Controls.Add(apply,2,1);
-        resolution.SelectedIndex=bitrate.SelectedIndex=0;
+        resolution.SelectedIndex=0;
         QualityIdle();
         apply.Click+=async(_,_)=>{
             var source=rx;
             if(source?.Current==null)return;
             pending=true;pendingAt=Environment.TickCount64;apply.Enabled=false;
             qualityNote.Text="Waiting for phone confirmation";
-            try{await source.SetQuality(resolution.SelectedIndex%2==0?720:1080,bitrate.SelectedIndex==0?0:bitrate.SelectedIndex+1,resolution.SelectedIndex>=2?60:30);}
+            try{await source.SetQuality(resolution.SelectedIndex%2==0?720:1080,SelectedRate,resolution.SelectedIndex>=2?60:30);}
             catch(Exception e) when(e is IOException or OperationCanceledException or ObjectDisposedException){
                 if(source==rx){pending=false;apply.Enabled=true;qualityNote.Text="Could not apply. Check the connection.";}
             }
@@ -218,6 +224,7 @@ sealed partial class Studio:Form {
             if(!IsDisposed && IsHandleCreated)BeginInvoke(Restore);
         },null,Timeout.Infinite,false);
         SystemEvents.SessionSwitch+=OnLock;
+        NetworkChange.NetworkAddressChanged+=OnNetworkChanged;
         FormClosing+=(_,e)=>{
             if(!exiting && e.CloseReason==CloseReason.UserClosing){
                 e.Cancel=true;
@@ -225,6 +232,7 @@ sealed partial class Studio:Form {
                 return;
             }
             showWait?.Unregister(showSignal);
+            NetworkChange.NetworkAddressChanged-=OnNetworkChanged;
             SystemEvents.SessionSwitch-=OnLock;tick.Stop();Stop();tray.Visible=false;tray.Dispose();
         };
         FormClosed+=(_,_)=>{showSignal.Dispose();id.Dispose();frames.Dispose();};
@@ -236,6 +244,11 @@ sealed partial class Studio:Form {
             else await Discover(autoUsb);
         };
         tick.Tick+=async(_,_)=>{
+            long due=Interlocked.Read(ref changedNetwork);
+            if(due!=0 && due<=Environment.TickCount64 && !locked && !opening && !inSettings && rx?.Connected!=true &&
+                Interlocked.CompareExchange(ref changedNetwork,0,due)==due && autoArmed && usb==null && id.Peer!=null){
+                Stop();autoArmed=true;nextScan=0;
+            }
             if(rx==null && autoArmed && !locked && !opening && !inSettings && Environment.TickCount64>=nextScan)await AutoOpen();
             UpdateImage();
         };tick.Start();
@@ -252,7 +265,7 @@ sealed partial class Studio:Form {
     void HideToTray(){
         ReleasePreviewMemory();
         Hide();
-        if(rx!=null){rx.PreviewEnabled=false;rx.LowPower=true;}
+        if(rx!=null){rx.PreviewEnabled=false;rx.LowPower=!rx.Connected;}
         tick.Interval=500;
         tray.Text=rx?.IsLive==true?"AlphaCam   •   Live in tray":"AlphaCam   •   Ready in tray";
     }
@@ -265,7 +278,7 @@ sealed partial class Studio:Form {
     void Restore(){
         Show();
         WindowState=FormWindowState.Normal;
-        if(rx!=null){rx.LowPower=false;}
+        if(rx!=null){rx.LowPower=!rx.Connected;}
         SyncPreferences();
         Activate();
     }
@@ -293,7 +306,7 @@ sealed partial class Studio:Form {
         var q=rx?.Current;
         if(q==null){if(displayed!=null)QualityIdle();return;}
         bool match=(resolution.SelectedIndex%2==0?720:1080)==q.Height && (resolution.SelectedIndex>=2?60:30)==q.Fps &&
-            (bitrate.SelectedIndex==0?0:bitrate.SelectedIndex+1)==q.Mbps;
+            (SelectedRate)==q.Mbps;
         if(pending && !match){
             if(Environment.TickCount64-pendingAt<6000)return;
             pending=false;apply.Enabled=true;displayed=null;
@@ -302,7 +315,7 @@ sealed partial class Studio:Form {
         if(!pending && q==displayed)return;
         if(pending || displayed==null || displayed.Height!=q.Height || displayed.Fps!=q.Fps || displayed.Mbps!=q.Mbps){
             resolution.SelectedIndex=(q.Height==720?0:1)+(q.Fps==60?2:0);
-            bitrate.SelectedIndex=q.Mbps==0?0:q.Mbps-1;
+            bitrate.Value=Math.Clamp(q.Mbps,1,40);
         }
         displayed=q;pending=false;apply.Enabled=resolution.Enabled=bitrate.Enabled=true;
         qualityNote.Text=$"Phone   /   {q.Height}p {q.Fps} FPS     •     Target   {q.Target/1e6:F1} Mbps"+
@@ -384,7 +397,7 @@ sealed partial class Studio:Form {
                 using var image=new Bitmap(bytes);
                 SetImage(new Bitmap(image));showingQR=true;
             }else stage.Text="Tap Start on your phone";
-        }catch(Exception e){Stop();state.Text=e.Message;}
+        }catch(Exception e){bool retry=autoArmed;Stop();autoArmed=retry;state.Text=e.Message;}
         finally{opening=false;refresh.Enabled=connect.Enabled=true;if(rx==null)routes.Enabled=true;}
     }
     RectangleF PreviewBounds(Image image){
@@ -400,8 +413,8 @@ sealed partial class Studio:Form {
     }
     void UpdateImage(){
         bool hidden=!Visible || WindowState==FormWindowState.Minimized;
-        if(rx!=null)rx.LowPower=hidden && studio.Status!=2;
-        int delay=hidden?700:rx?.Media==2?200:rx?.IsLive==true && limit!=0 ? (limit>=60?15:limit>=30?30:60):220;
+        if(rx!=null)rx.LowPower=!rx.Connected && studio.Status!=2;
+        int delay=hidden?(rx?.Connected==true?250:700):rx?.Media==2?200:rx?.IsLive==true && limit!=0 ? (limit>=60?15:limit>=30?30:60):220;
         if(tick.Interval!=delay)tick.Interval=delay;
         if(rx==null)return;
         if(micMenuItem!=null && micMenuItem.Checked!=mute)micMenuItem.Checked=mute;

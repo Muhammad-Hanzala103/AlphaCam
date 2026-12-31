@@ -269,7 +269,7 @@ internal sealed class Receiver : IDisposable {
                 }
                 byte[] g=RandomNumberGenerator.GetBytes(8);
                 tls.WriteByte(1);tls.Write(g);
-                Connected=true;
+                Connected=true;LowPower=false;
                 if(listener==null && c.Client.RemoteEndPoint is IPEndPoint ep)lastPhone=ep.Address;
                 report("Phone trusted   •   Waiting for camera");
                 lock(gate){fastMode=fast;sessionId=Wire.Long(g,0);channel=controls?tls:null;}
@@ -286,7 +286,7 @@ internal sealed class Receiver : IDisposable {
                 lock(gate){
                     sync=false;
                     if(!stopped)Studio.Disconnect();
-                    client=null;Connected=false;Current=null;channel=null;
+                    client=null;Connected=false;LowPower=true;Current=null;channel=null;
                     Smart=false;Media=Flags=0;Sound?.Dispose();Sound=null;TorchControl=false;Extended=false;
                     Interlocked.Exchange(ref LastFrame,0);Interlocked.Exchange(ref LastSound,0);
                     Interlocked.Exchange(ref spare,null)?.Dispose();

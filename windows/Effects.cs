@@ -19,7 +19,7 @@ internal sealed class Effects {
         new("Saturation",0,175,100),
         new("Warmth",-40,40,0),
         new("Sharpen",0,100,0),
-        new("Zoom",100,200,100),
+        new("Zoom amount",100,200,100),
         new("Mirror",0,1,0),
         new("Scroll speed",-50,50,0),
         new("Render delay ms",0,200,0),
@@ -55,14 +55,14 @@ internal sealed class Effects {
         new("Photo mask",0,2,0,"Off|Luma mask|Inverted mask"),
         new("Gamma %",50,180,100),
         new("Phone look",0,8,0,"Off|Mono|Negative|Solarize|Sepia|Posterize|Whiteboard|Blackboard|Aqua"),
-        new("Phone EV steps",-6,6,0),
-        new("Adaptive light",0,1,1),
-        new("Focus tracking",0,2,1,"Off|Camera face|Face and eyes"),
-        new("WiFi auto cap Mbps",2,24,10),
+        new("Camera exposure",-6,6,0),
+        new("Auto lighting",0,1,1),
+        new("Autofocus",0,2,1,"Lock focus|Continuous|Face and eyes"),
+        new("WiFi limit (Mbps)",2,24,10),
         new("WiFi policy",0,1,0,"Motion adaptive|Save data"),
         new("Portrait detail",0,2,2,"Light|Balanced|Hair and hands"),
         new("Chair cleanup",0,100,0),
-        new("Auto framing",0,2,0,"Off|Center me|Close up"),
+        new("Auto zoom",0,2,0,"Off|Center me|Close up"),
         new("Skin softness",0,100,0),
         new("Eye contact",0,100,0),
         new("Hand reactions",0,1,0),
@@ -77,16 +77,21 @@ internal sealed class Effects {
     }
     public static readonly string[] Scenes=["Everyday call","Low light","Portrait studio","Shared WiFi","Reactions"];
     public Effects Scene(int index){
+        if(index==5){
+            var clean=(int[])Values.Clone();
+            for(int i=0;i<clean.Length;i++)if(i<20 || i>=42)clean[i]=Dials[i].Value;
+            return new(clean);
+        }
         if((uint)index>=Scenes.Length)throw new InvalidDataException("Unknown camera mode");
         // Keep recording, voice and manual color settings intact.
         var v=(int[])Values.Clone();
         foreach(int i in new[]{0,1,2,3,13,42,43,49,50,51,52,53,54,55,56,57,58,59,60,61})v[i]=Dials[i].Value;
         switch(index){
-            case 0:v[51]=2;v[56]=1;v[61]=1;break;
+            case 0:v[51]=2;v[61]=1;break;
             case 1:v[51]=2;v[2]=35;v[57]=16;v[61]=2;break;
-            case 2:v[0]=1;v[1]=1;v[51]=2;v[55]=25;v[56]=1;v[57]=24;v[61]=1;break;
+            case 2:v[0]=1;v[1]=1;v[51]=2;v[55]=25;v[57]=24;v[61]=1;break;
             case 3:v[52]=4;v[53]=1;v[54]=0;break;
-            case 4:v[51]=2;v[59]=1;v[56]=1;v[61]=1;break;
+            case 4:v[51]=2;v[59]=1;v[61]=1;break;
         }
         return new(v);
     }

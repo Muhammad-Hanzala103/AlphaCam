@@ -191,7 +191,7 @@ class Home : ScannerActivity() {
         pair=action("Manual pairing"){sheet?.dismiss();manual()}
         settingsButton=action("Settings"){settings()}
         flash=action("Flash off"){Capture.current?.let{it.light(!it.lit)}}
-        row(settingsButton)
+        row(settingsButton,action("Camera"){studio()})
         dim=action("Dim screen"){brightness(!dimmed)}
         forget=action("Forget PC"){
             AlertDialog.Builder(this).setTitle("Forget the paired PC?").setMessage("Also select Forget phone on Windows.")
@@ -288,7 +288,9 @@ class Home : ScannerActivity() {
     }
 
     private val effectHelp by lazy {assets.open("effects.txt").bufferedReader().use{it.readLines()}}
-    private fun studio(link:StudioLink){
+    private fun studio(first:Int=4){
+        val link=Capture.current?.effects?:StudioLink(this,true)
+        val extended=link.offline || !link.connected || link.extended
         val box=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL;setPadding(px(20),px(6),px(20),px(12))}
         val tabs=RadioGroup(this).apply{orientation=RadioGroup.HORIZONTAL}
         val items=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
@@ -299,40 +301,29 @@ class Home : ScannerActivity() {
         }
         fun page(tab:Int){
             items.removeAllViews();update.clear()
-            if(tab==4)StudioLink.scenes.forEachIndexed{i,name->button(name){link.update(-4,i)}}
+
             if(tab==2)StudioLink.voices.forEachIndexed{i,name->button(name){link.update(-1,i)}}
-            if(tab==3){
+            if(tab==3 && link.connected && link.recording in 1..2){
                 button("Start recording on PC"){link.update(-2,1)}
                 button("Stop recording"){link.update(-2,0)}
             }
             val indices=when(tab){
-                0->(0..7).toList()+44+(if(link.extended)listOf(54,55) else emptyList())
-                4->listOf(50,51,53,52,56,57,58,59,60,61)
+                0->listOf(0,3,2,1)+(if(extended)listOf(54,55) else emptyList())+listOf(4,5,6,7,44)
+                4->listOf(51,50,49,56,13,52,53,57,58,59,60,61)
                 1->listOf(48,49)+(8..19).toList()+listOf(42,43,45,46,47)
+                5->emptyList()
                 2->(20..34).toList()
                 else->(35..41).toList()
+            }
+            if(tab==4 || tab==5){
+                button("Original camera  ·  Reset effects"){link.update(-3,0)}
+                if(tab==4)button("Full frame  ·  Turn off zoom"){link.update(-5,0)}
+                if(tab==5)StudioLink.scenes.forEachIndexed{i,name->button(name){link.update(-4,i)}}
             }
             for(i in indices){
                 val d=StudioLink.dials[i]
                 val label=TextView(this).apply{textSize=16f;setTextColor(Color.WHITE)}
                 val options=d.options?.split('|')
-                val slider=SeekBar(this).apply{
-                    max=d.max-d.min;minimumHeight=px(48);contentDescription=d.label
-                }
-                fun show(v:Int){
-                    val value=options?.getOrNull(v)?:if(d.max==1 && d.min==0)if(v==1)"On" else "Off"
-                        else if(v== -80 && (i==21 || i==22))"Off" else v.toString()
-                    label.text=getString(R.string.dial_value,d.label,value)
-                }
-                var dragging=false
-                slider.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
-                    override fun onStartTrackingTouch(s:SeekBar){dragging=true}
-                    override fun onProgressChanged(s:SeekBar,p:Int,user:Boolean){
-                        if(user){show(p+d.min);if(!dragging)link.update(i,p+d.min)}
-                    }
-                    override fun onStopTrackingTouch(s:SeekBar){dragging=false;link.update(i,s.progress+d.min)}
-                })
-                update.add{values->if(!dragging){show(values[i]);slider.progress=values[i]-d.min}}
                 val line=LinearLayout(this)
                 line.gravity=Gravity.CENTER_VERTICAL
                 line.addView(label,LinearLayout.LayoutParams(0,-2,1f))
@@ -340,25 +331,88 @@ class Home : ScannerActivity() {
                     AlertDialog.Builder(this).setTitle(d.label).setMessage(effectHelp[i])
                         .setPositiveButton("OK",null).openDark()
                 }.apply{contentDescription="About "+d.label},LinearLayout.LayoutParams(px(48),px(48)))
-                items.addView(line);items.addView(slider)
+                items.addView(line)
+                val boolean=d.min==0 && d.max==1 && options==null
+                if(options!=null || boolean){
+                    label.text=d.label
+                    val choice=action("Choose"){
+                        val names=options?:listOf("Off","On")
+                        AlertDialog.Builder(this).setTitle(d.label)
+                            .setSingleChoiceItems(names.toTypedArray(),link.values?.get(i)?:d.initial){dialog,n->
+                                link.update(i,n);dialog.dismiss()
+                            }.openDark()
+                    }
+                    if(boolean){
+                        val toggle=CheckBox(this).apply{
+                            minHeight=px(48);contentDescription=d.label
+                            setOnClickListener{link.update(i,if(isChecked)1 else 0)}
+                        }
+                        update.add{v->toggle.isChecked=v[i]!=0;toggle.text=if(toggle.isChecked)"On" else "Off"}
+                        items.addView(toggle)
+                    }else{
+                        update.add{v->choice.text=options!![v[i]];choice.contentDescription=d.label+", "+choice.text}
+                        items.addView(choice)
+                    }
+                }else{
+                    val slider=SeekBar(this).apply{
+                        max=d.max-d.min;minimumHeight=px(48);contentDescription=d.label
+                        keyProgressIncrement=1
+                    }
+                    fun show(n:Int){
+                        val value=when(i){
+                            13,55,57,58->"$n%"
+                            52->"$n Mbps"
+                            21,22->if(n== -80)"Off" else n.toString()
+                            else->n.toString()
+                        }
+                        label.text=getString(R.string.dial_value,d.label,value)
+                        if(Build.VERSION.SDK_INT>=30)slider.stateDescription=value
+                        else slider.contentDescription=label.text
+                    }
+                    var dragging=false
+                    slider.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
+                        override fun onStartTrackingTouch(s:SeekBar){dragging=true}
+                        override fun onProgressChanged(s:SeekBar,p:Int,user:Boolean){
+                            if(user){show(p+d.min);if(!dragging)link.update(i,p+d.min)}
+                        }
+                        override fun onStopTrackingTouch(s:SeekBar){dragging=false;link.update(i,s.progress+d.min)}
+                    })
+                    update.add{v->if(!dragging){show(v[i]);slider.progress=v[i]-d.min}}
+                    items.addView(slider)
+                }
             }
             link.values?.let{v->update.forEach{it(v)}}
             styleText(items)
         }
-        listOf("Scene","Color","Voice","Record","Smart").take(if(link.extended)5 else 4).forEachIndexed{i,name->
-            tabs.addView(RadioButton(this).apply{id=600+i;text=name;minHeight=px(48);textSize=13f})
+        val names=listOf("Background","Picture","Voice","Record","Camera","Modes")
+        for(i in if(extended)listOf(4,5,0,1,2,3) else listOf(0,1,2,3)){
+            tabs.addView(RadioButton(this).apply{id=600+i;text=names[i];minHeight=px(48);textSize=14f})
         }
-        box.addView(HorizontalScrollView(this).apply{addView(tabs)})
-        box.addView(message);box.addView(items)
-        tabs.setOnCheckedChangeListener{_,id->page(id-600)}
-        tabs.check(tabs.getChildAt(0).id)
-        val dialog=AlertDialog.Builder(this).setTitle("Live studio")
-            .setView(ScrollView(this).apply{addView(box)}).setNegativeButton("Done",null).openDark()
+        val pages=ScrollView(this).apply{addView(items)}
+        val strip=HorizontalScrollView(this).apply{addView(tabs)}
+        box.addView(strip)
+        box.addView(message);box.addView(pages,LinearLayout.LayoutParams(-1,0,1f))
+        tabs.setOnCheckedChangeListener{_,id->
+            page(id-600);pages.scrollTo(0,0)
+            strip.post{
+                val active=tabs.findViewById<RadioButton>(id)
+                if(active!=null)strip.scrollTo((active.left+active.right-strip.width)/2,0)
+            }
+        }
+        tabs.check(if(extended)600+first else tabs.getChildAt(0).id)
+        val dialog=AlertDialog.Builder(this).setTitle("Camera controls")
+            .setView(box).setNegativeButton("Done",null).openDark()
+        dialog.window?.setLayout(-1,(resources.displayMetrics.heightPixels*.94).toInt())
         var last:IntArray?=null
+        var canRecord=link.recording in 1..2
         val watch=object:Runnable{
             override fun run(){
                 if(!dialog.isShowing)return
-                if(Capture.current?.effects!==link){dialog.dismiss();return}
+                if(if(link.offline)Capture.current!=null else Capture.current?.effects!==link){dialog.dismiss();return}
+                if(canRecord!=(link.recording in 1..2)){
+                    canRecord=link.recording in 1..2
+                    if(tabs.checkedRadioButtonId==603)page(3)
+                }
                 val v=link.values
                 if(v!=null && v!==last){last=v;update.forEach{it(v)}}
                 val state=when(link.recording){
@@ -367,7 +421,11 @@ class Home : ScannerActivity() {
                     1->R.string.record_allowed
                     else->R.string.record_locked
                 }
-                message.text=getString(R.string.studio_status,getString(state))
+                message.text=when{
+                    !link.connected->"Saved on phone. Applies when you connect."
+                    tabs.checkedRadioButtonId==603->getString(state)
+                    else->"Connected  •  Changes apply on both devices"
+                }
                 ui.postDelayed(this,300)
             }
         }
@@ -384,6 +442,8 @@ class Home : ScannerActivity() {
             box.addView(TextView(this).apply{
                 text=s;textSize=if(heading)17f else 14f;setTextColor(if(heading)teal else Color.LTGRAY)
                 setPadding(0,px(if(heading)14 else 4),0,px(5))
+                // The Android 8 package uses the same source with minSdk 26.
+                @Suppress("ObsoleteSdkInt")
                 if(heading && Build.VERSION.SDK_INT>=28)isAccessibilityHeading=true
             })
         }
@@ -399,10 +459,17 @@ class Home : ScannerActivity() {
             }
             attach(line)
         }
-        textLine("Studio",true)
-        val studioLink=active?.effects
-        if(studioLink?.values!=null)attach(action("Live filters and recording"){studio(studioLink)})
-        else textLine("Start a stream to control filters and recording on a paired PC with AlphaCam 0.9 or later.")
+        textLine("Camera",true)
+        attach(action("Autofocus, zoom and light",true){studio()})
+        duo(action("Effects"){studio(0)},action("Modes"){studio(5)})
+        duo(action("Audio"){studio(2)},action("Recording"){studio(3)})
+        duo(mode,rate)
+        duo(lens,flash)
+        duo(landscape,portrait)
+        if(active!=null && Capture.mode!=2){
+            attach(action("Refocus centre"){Capture.current?.focus(.5f,.5f)})
+            textLine(if(active.highSpeed)"Tap focus needs 30 FPS on this lens." else "Tap the live picture to refocus.")
+        }
         textLine("Connection",true)
         duo(wifi,usb)
         attach(address)
@@ -419,13 +486,6 @@ class Home : ScannerActivity() {
         val boost=CheckBox(this).apply{setText(R.string.voice_boost);isChecked=Capture.boost;minHeight=px(48)}
         box.addView(boost)
         textLine("48 kHz mono   /   Opus 320 kbps\nRequests a 24 bit stereo input. Uses the format available on this phone. Noise reduction is on Windows.")
-        textLine("Camera",true)
-        textLine("Camera and connection buttons apply immediately. Tap Save for sound and startup preferences.")
-        duo(landscape,portrait)
-        duo(lens,flash)
-        duo(mode,rate)
-        textLine(if(active?.highSpeed==true)"High speed capture • Camera managed focus" else if(active?.af==true)"Continuous video focus • Tap the preview to focus" else "Use 30 FPS for tap focus on supported lenses. High speed video needs more light.")
-        box.addView(action("Refocus centre"){Capture.current?.focus(.5f,.5f)}.apply{isEnabled=active?.af==true;minHeight=px(48)})
         textLine("Startup and power",true)
         attach(dim)
         attach(detail)
@@ -468,7 +528,7 @@ class Home : ScannerActivity() {
             val height=sizes.checkedRadioButtonId
             val suggested=StreamPolicy.target(height,if(isUsb)1 else 0,0,0,0,rates.checkedRadioButtonId)/1000000.0
             slider.isEnabled=!auto.isChecked
-            value.text=if(auto.isChecked)getString(R.string.auto_mbps,suggested)
+            value.text=if(auto.isChecked && !isUsb)"Auto  •  Adjusts to movement" else if(auto.isChecked)getString(R.string.auto_mbps,suggested)
                 else getString(R.string.target_mbps,slider.progress)
             val longSide=height*16/9
             val fps=rates.checkedRadioButtonId

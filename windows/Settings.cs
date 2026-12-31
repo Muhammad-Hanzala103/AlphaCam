@@ -11,7 +11,7 @@ sealed partial class Studio {
         bool hidden=!Visible || WindowState==FormWindowState.Minimized;
         rx.PreviewLimit=limit;
         rx.PreviewEnabled=limit!=0 && !hidden;
-        rx.LowPower=hidden && studio.Status!=2;
+        rx.LowPower=!rx.Connected && studio.Status!=2;
         rx.Reduce=reduce;rx.Bridge=bridge;rx.Muted=mute;
         if(micMenuItem!=null)micMenuItem.Checked=mute;
     }
@@ -20,7 +20,7 @@ sealed partial class Studio {
         if(source?.Current is not Receiver.Quality q || !source.Extended)return;
         try{
             await source.SetQuality(q.Height,q.Mbps,q.Fps,action);
-            if(source==rx && action==3)qualityNote.Text="Centre focus requested. Continuous focus resumes automatically.";
+            if(source==rx && action==3)qualityNote.Text="Focus requested at the center.";
         }catch(Exception e) when(e is IOException or OperationCanceledException or ObjectDisposedException){
             qualityNote.Text="Camera command failed. Check the phone connection.";
         }
@@ -77,12 +77,68 @@ sealed partial class Studio {
         Place(conn,routes,34);Place(conn,phoneAddress,34);Place(conn,refresh,40);
         Note(conn,"Changes to the connection apply immediately. Return to the preview to start the receiver.");
         Place(conn,help,100);Place(conn,pin,40);Place(conn,forget,40);
+        var refreshers=new List<Action>();
+        void AddDials(FlowLayoutPanel page,int[] ids){
+            foreach(int index in ids){
+                var dial=Effects.Dials[index];
+                var line=new TableLayoutPanel{Height=46,Width=427,ColumnCount=3,RowCount=1,Margin=new Padding(3,3,0,3)};
+                line.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,164));line.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+                line.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,42));
+                var details=ActionButton("ⓘ");
+                details.AccessibleName="About "+dial.Name;details.AccessibleDescription=Effects.Help[index];
+                details.Margin=new Padding(3,1,1,1);details.BackColor=Bg;details.ForeColor=Teal;
+                details.Click+=(_,_)=>StudioTheme.Show(form,Effects.Help[index],dial.Name);
+                line.Controls.Add(details,2,0);
+                line.Controls.Add(TextLine(dial.Name,10,Ink),0,0);
+                if(dial.Min==0 && dial.Max==1 && dial.Options==null){
+                    var toggle=new CheckBox{AccessibleName=dial.Name,Checked=studio.Value.Values[index]!=0,Dock=DockStyle.Fill};
+                    toggle.Click+=(_,_)=>studio.Set(index,toggle.Checked?1:0);
+                    void Sync(){
+                        toggle.Checked=studio.Value.Values[index]!=0;
+                        toggle.Text=toggle.Checked?"On":"Off";
+                    }
+                    Sync();refreshers.Add(()=>{if(page.Visible)Sync();});
+                    line.Controls.Add(toggle,1,0);
+                }else if(dial.Options!=null){
+                    var input=Selector();input.AccessibleName=dial.Name;input.BackColor=Bg;
+                    input.Items.AddRange((dial.Options??"Off|On").Split('|'));
+                    input.SelectedIndex=studio.Value.Values[index];
+                    input.SelectionChangeCommitted+=(_,_)=>studio.Set(index,input.SelectedIndex);
+                    refreshers.Add(()=>{if(page.Visible && !input.DroppedDown)input.SelectedIndex=studio.Value.Values[index];});
+                    line.Controls.Add(input,1,0);
+                }else{
+                    var input=new TrackBar{Minimum=dial.Min,Maximum=dial.Max,Value=studio.Value.Values[index],
+                        AccessibleName=dial.Name,AccessibleDescription=Effects.Help[index],BackColor=Card,AutoSize=false,
+                        Dock=DockStyle.Fill,TickStyle=TickStyle.None,LargeChange=Math.Max(1,(dial.Max-dial.Min)/10),Margin=new Padding(0,10,0,0)};
+                    var readout=TextLine(input.Value.ToString(),10,Teal);
+                    var control=new TableLayoutPanel{Dock=DockStyle.Fill,Margin=Padding.Empty,RowCount=1,ColumnCount=2};
+                    control.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+                    control.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,48));
+                    input.ValueChanged+=(_,_)=>readout.Text=input.Value.ToString();
+                    input.Scroll+=(_,_)=>studio.Set(index,input.Value);
+                    refreshers.Add(()=>{if(page.Visible && !input.Capture)input.Value=studio.Value.Values[index];});
+                    control.Controls.Add(input,0,0);control.Controls.Add(readout,1,0);
+                    line.Controls.Add(control,1,0);
+                }
+                page.Controls.Add(line);
+            }
+        }
         var video=Section("Camera");
         Note(video,"Camera",true);
-        Note(video,"Start video on your phone to control the stream. Apply sends the selected quality to the phone immediately.");
+        Note(video,"Focus and light work without zoom. Changes apply immediately.");
+        var resets=new FlowLayoutPanel{Width=445,Height=48,WrapContents=false};
+        var clean=ActionButton("Original camera");var full=ActionButton("Full frame");
+        foreach(var button in new[]{clean,full}){
+            button.Dock=DockStyle.None;button.Size=new Size(210,40);button.BackColor=Bg;resets.Controls.Add(button);
+        }
+        clean.Click+=(_,_)=>studio.Set(-4,5);
+        full.Click+=(_,_)=>studio.Set(-5,0);
+        video.Controls.Add(resets);
+        AddDials(video,[51,50,49,56,13]);
+        Note(video,"Start video on your phone to change resolution and bitrate. Choose Apply to send them.");
         Place(video,quality,65);Place(video,qualityNote,40);
         Place(video,orientationButton,40);Place(video,focusButton,40);Place(video,flashButton,40);
-        Note(video,"Flash needs a supported lens. Click the live preview to focus. High speed capture may switch to 30 FPS. Smart camera has light and tracking controls.");
+        Note(video,"Flash needs a supported lens. Click the live preview to focus. High speed capture may switch to 30 FPS.");
         var audio=Section("Microphone");
         Note(audio,"Phone microphone",true);
         Note(audio,"Choose Microphone only or Video and microphone in phone Settings. Tap Start mic or Start with mic.");
@@ -127,13 +183,12 @@ sealed partial class Studio {
             if(meter.Text!=message)meter.Text=message;
         };
         refreshSound.Start();
-        var studioPages=new[]{Section("Background"),Section("Video filters"),Section("Voice rack"),Section("Recording"),Section("Smart camera")};
-        var refreshers=new List<Action>();
+        var studioPages=new[]{Section("Background"),Section("Video filters"),Section("Voice filters"),Section("Recording"),Section("Modes")};
         var built=new HashSet<int>();
         void BuildPanel(int tab){
             if(!built.Add(tab))return;
             var page=studioPages[tab];
-            Note(page,new[]{"Background studio","Video filters","Voice rack","Recording","Smart camera"}[tab],true);
+            Note(page,new[]{"Background studio","Video filters","Voice filters","Recording","Modes"}[tab],true);
             Note(page,new[]{
                 "Changes are live. Phone AI needs an open preview. Choose files here before selecting them on the phone.",
                 "Changes apply to preview, virtual camera and recording for this app session.",
@@ -180,40 +235,12 @@ sealed partial class Studio {
             }
             int[] ids=tab switch{
                 0=>[0,1,54,55,2,3,4,5,6,7,44,46,17],
-                4=>[50,51,53,52,56,57,58,59,60,61],
-                1=>[48,49,8,9,47,10,11,18,12,19,13,42,43,14,45,15,16],
+                4=>[53,52,57,58,59,60,61],
+                1=>[48,8,9,47,10,11,18,12,19,42,43,14,45,15,16],
                 2=>Enumerable.Range(20,15).ToArray(),
                 _=>Enumerable.Range(35,7).ToArray()
             };
-            foreach(int index in ids){
-                var dial=Effects.Dials[index];
-                var line=new TableLayoutPanel{Height=39,Width=427,ColumnCount=3,RowCount=1,Margin=new Padding(3,3,0,3)};
-                line.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,190));line.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-                line.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,42));
-                var details=ActionButton("ⓘ");
-                details.AccessibleName="About "+dial.Name;details.AccessibleDescription=Effects.Help[index];
-                details.Margin=new Padding(3,1,1,1);details.BackColor=Bg;details.ForeColor=Teal;
-                details.Click+=(_,_)=>StudioTheme.Show(form,Effects.Help[index],dial.Name);
-                line.Controls.Add(details,2,0);
-                line.Controls.Add(TextLine(dial.Name,11,Ink),0,0);
-                if(dial.Options!=null || (dial.Min==0 && dial.Max==1)){
-                    var input=Selector();input.AccessibleName=dial.Name;input.BackColor=Bg;
-                    input.Items.AddRange((dial.Options??"Off|On").Split('|'));
-                    input.SelectedIndex=studio.Value.Values[index];
-                    input.SelectionChangeCommitted+=(_,_)=>studio.Set(index,input.SelectedIndex);
-                    refreshers.Add(()=>{if(page.Visible && !input.DroppedDown)input.SelectedIndex=studio.Value.Values[index];});
-                    line.Controls.Add(input,1,0);
-                }else{
-                    var input=new NumericUpDown{Minimum=dial.Min,Maximum=dial.Max,Value=studio.Value.Values[index],
-                        AccessibleName=dial.Name,BackColor=Bg,ForeColor=Ink,BorderStyle=BorderStyle.FixedSingle,
-                        Dock=DockStyle.Fill,Margin=new Padding(0,5,6,0)};
-                    bool silent=false;
-                    input.ValueChanged+=(_,_)=>{if(!silent)studio.Set(index,(int)input.Value);};
-                    refreshers.Add(()=>{if(page.Visible && !input.Focused){silent=true;input.Value=studio.Value.Values[index];silent=false;}});
-                    line.Controls.Add(input,1,0);
-                }
-                page.Controls.Add(line);
-            }
+            AddDials(page,ids);
             void Pick(string filter,int kind){
                 using var dialog=new OpenFileDialog{Filter=filter,CheckFileExists=true};
                 if(dialog.ShowDialog(form)!=DialogResult.OK)return;
@@ -242,14 +269,14 @@ sealed partial class Studio {
         using var key=Registry.CurrentUser.OpenSubKey(RunKey);
         var startup=Toggle(general,"Open in the tray when I sign in",key?.GetValue("AlphaCam")!=null);
         var discover=Toggle(general,"Wait for the phone on WiFi when AlphaCam opens",Preferences.Flag(8));
-        Note(general,"Only your phone can start the camera or microphone.");
+        Note(general,"Waiting uses less power. Your phone starts the stream. The receiver returns to standby when you stop.");
         Note(general,"Windows preview frame rate");
         var frames=Selector();frames.Dock=DockStyle.None;frames.Width=Scale(360);frames.AccessibleName="Preview frame rate";
         frames.Items.AddRange(["Off   /   Camera output stays live","15 FPS   /   Low CPU","30 FPS   /   Balanced","60 FPS   /   Smooth"]);
         frames.SelectedIndex=Array.IndexOf(new[]{0,15,30,60},limit);general.Controls.Add(frames);
         Note(general,"This limit affects the local preview only. Minimize the receiver to skip preview conversion.");
         Place(general,output,80);
-        SelectPage(0);
+        SelectPage(1);
         var buttons=new FlowLayoutPanel{Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft,Padding=new Padding(0,9,0,0)};
         var cancel=ActionButton("Close");var save=ActionButton("Save settings",true);
         foreach(var b in new[]{save,cancel}){b.Dock=DockStyle.None;b.Size=new Size(Scale(146),Scale(40));buttons.Controls.Add(b);}

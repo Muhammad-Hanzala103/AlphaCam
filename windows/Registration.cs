@@ -37,6 +37,24 @@ internal static class Registration {
             if(process.ExitCode!=0 || (remove?key!=null:!string.Equals(key?.GetValue(null) as string,file,StringComparison.OrdinalIgnoreCase)))
                 throw new IOException("Could not update "+name+". Close video clients and try again.");
         }
+        string menu=Environment.GetFolderPath(Environment.SpecialFolder.Programs,Environment.SpecialFolderOption.Create);
+        string link=Path.Combine(menu,"AlphaCam.lnk");
+        if(!remove || File.Exists(link)){
+            dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell",true)!)!;
+            dynamic shortcut=shell.CreateShortcut(link);
+            if(!remove){
+                shortcut.TargetPath=Application.ExecutablePath;
+                shortcut.WorkingDirectory=AppContext.BaseDirectory;
+                shortcut.IconLocation=Application.ExecutablePath+",0";
+                shortcut.Description="Open the AlphaCam webcam receiver";
+                shortcut.Save();
+                using var startup=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run");
+                if(startup.GetValue("AlphaCam")!=null)
+                    startup.SetValue("AlphaCam","\""+Application.ExecutablePath+"\" /tray");
+            }else if(string.Equals((string)shortcut.TargetPath,Application.ExecutablePath,StringComparison.OrdinalIgnoreCase)){
+                File.Delete(link);
+            }
+        }
         if(remove){
             using var run=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run",true);
             if(run?.GetValue("AlphaCam") is string path && path.Contains(Application.ExecutablePath,StringComparison.OrdinalIgnoreCase))

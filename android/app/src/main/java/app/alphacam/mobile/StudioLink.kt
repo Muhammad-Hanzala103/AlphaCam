@@ -7,7 +7,9 @@ import java.util.concurrent.atomic.AtomicReference
 
 internal data class Dial(val label:String,val min:Int,val max:Int,val initial:Int,val options:String?=null)
 
-class StudioLink {
+class StudioLink internal constructor(private val prefs:android.content.SharedPreferences,val offline:Boolean) {
+    @JvmOverloads constructor(context:android.content.Context,offline:Boolean=false):
+        this(context.getSharedPreferences("camera_controls",0),offline)
     companion object {
         internal val dials=listOf(
             Dial("Background",0,8,0,"Off|Portrait blur|Remove to green|Solid color|Photo|Looping video|Green screen|Blue screen|Luma key"),
@@ -23,7 +25,7 @@ class StudioLink {
             Dial("Saturation",0,175,100),
             Dial("Warmth",-40,40,0),
             Dial("Sharpen",0,100,0),
-            Dial("Zoom",100,200,100),
+            Dial("Zoom amount",100,200,100),
             Dial("Mirror",0,1,0),
             Dial("Scroll speed",-50,50,0),
             Dial("Render delay ms",0,200,0),
@@ -59,14 +61,14 @@ class StudioLink {
             Dial("Photo mask",0,2,0,"Off|Luma mask|Inverted mask"),
             Dial("Gamma %",50,180,100),
             Dial("Phone look",0,8,0,"Off|Mono|Negative|Solarize|Sepia|Posterize|Whiteboard|Blackboard|Aqua"),
-            Dial("Phone EV steps",-6,6,0),
-            Dial("Adaptive light",0,1,1),
-            Dial("Focus tracking",0,2,1,"Off|Camera face|Face and eyes"),
-            Dial("WiFi auto cap Mbps",2,24,10),
+            Dial("Camera exposure",-6,6,0),
+            Dial("Auto lighting",0,1,1),
+            Dial("Autofocus",0,2,1,"Lock focus|Continuous|Face and eyes"),
+            Dial("WiFi limit (Mbps)",2,24,10),
             Dial("WiFi policy",0,1,0,"Motion adaptive|Save data"),
             Dial("Portrait detail",0,2,2,"Light|Balanced|Hair and hands"),
             Dial("Chair cleanup",0,100,0),
-            Dial("Auto framing",0,2,0,"Off|Center me|Close up"),
+            Dial("Auto zoom",0,2,0,"Off|Center me|Close up"),
             Dial("Skin softness",0,100,0),
             Dial("Eye contact",0,100,0),
             Dial("Hand reactions",0,1,0),
@@ -74,9 +76,25 @@ class StudioLink {
             Dial("Face style",0,3,0,"Original|Natural|Warm studio|Cool daylight"),
         )
         val scenes=listOf("Everyday call","Low light","Portrait studio","Shared WiFi","Reactions")
+        private val voiceSettings=arrayOf(
+            intArrayOf(0,-80,-80,0,4,0,5,80,0,0,0,0,0,0,0),
+            intArrayOf(4,-56,-44,-18,3,-2,6,105,85,1,2,1,25,0,1),
+            intArrayOf(6,-48,-39,-21,4,-3,3,70,110,-2,3,1,50,0,1),
+            intArrayOf(3,-65,-54,-14,2,-1,10,140,60,3,0,2,20,0,0))
         val voices=listOf("Original","Podcast","Clear calls","Warm studio")
     }
-    @Volatile var values:IntArray?=null
+    private val desired=linkedMapOf<Int,Int>()
+    private val sent=mutableMapOf<Int,Long>()
+    private val conflict=mutableMapOf<Int,Int>()
+    private var nextBatch=0L
+    internal var nowMs:()->Long={System.nanoTime()/1_000_000L}
+    @Volatile var connected=false
+    @Volatile var values:IntArray?=IntArray(dials.size){i->
+        val d=dials[i]
+        prefs.getInt("dial$i",d.initial).coerceIn(d.min,d.max).also{
+            if(prefs.getBoolean("changed$i",false))desired[i]=it
+        }
+    }
     @Volatile var recording=0
     @Volatile var extended=false
     @Volatile var detectorWarning=false
@@ -85,8 +103,44 @@ class StudioLink {
     private val pending=linkedMapOf<Int,Int>()
     private val compressed by lazy {ByteArray(65536)}
     val mask=AtomicReference<ByteArray?>()
+    // Store only explicit phone edits for replay. PC changes win on untouched controls.
     @Synchronized fun update(index:Int,value:Int){
-        if(values!=null && (extended || index in -2..49))pending[index]=value
+        if(index==-2){
+            if(connected && (value==0 || recording==1))pending[index]=value
+            return
+        }
+        val v=values?.clone()?:return
+        val changes=linkedMapOf<Int,Int>()
+        fun set(i:Int,n:Int){
+            if(i in dials.indices && n in dials[i].min..dials[i].max){
+                if(!connected || v[i]!=n)changes[i]=n
+                v[i]=n
+            }
+        }
+        when(index){
+            -1->voiceSettings.getOrNull(value)?.forEachIndexed{i,n->set(i+20,n)}
+            -3->dials.indices.filter{it !in 20..41}.forEach{set(it,dials[it].initial)}
+            -4->{
+                for(i in listOf(0,1,2,3,13,42,43,49,50,51,52,53,54,55,56,57,58,59,60,61))set(i,dials[i].initial)
+                when(value){
+                    0->{set(51,2);set(61,1)}
+                    1->{set(51,2);set(2,35);set(57,16);set(61,2)}
+                    2->{set(0,1);set(1,1);set(51,2);set(55,25);set(57,24);set(61,1)}
+                    3->{set(52,4);set(53,1);set(54,0)}
+                    4->{set(51,2);set(59,1);set(61,1)}
+                }
+            }
+            -5->for(i in listOf(13,42,43,56))set(i,dials[i].initial)
+            else->set(index,value)
+        }
+        val save=prefs.edit()
+        for((i,n) in changes){
+            desired[i]=n;sent.remove(i);conflict.remove(i)
+            save.putInt("dial$i",n).putBoolean("changed$i",true)
+            if(connected && (extended || i<50))pending[i]=n
+        }
+        save.apply()
+        values=v
     }
     fun receive(input:DataInputStream,status:Int,version:Int,count:Int){
         val n=if(version==8)count else 50
@@ -98,8 +152,25 @@ class StudioLink {
             if(v !in dials[i].min..dials[i].max)throw IOException("Invalid filter setting")
             v
         }
-        recording=status
-        values=incoming
+        synchronized(this){
+            recording=status
+            if(version==8 && n==50)return
+            connected=true
+            val save=prefs.edit()
+            for(i in 0 until n){
+                val wanted=desired[i]
+                if(wanted!=null && (wanted!=incoming[i] || pending.containsKey(i))){
+                    if(i !in sent)pending[i]=wanted else conflict[i]=incoming[i]
+                    incoming[i]=wanted
+                }else if(wanted!=null){
+                    desired.remove(i);sent.remove(i);pending.remove(i);conflict.remove(i)
+                    save.remove("changed$i")
+                }
+                if(values?.get(i)!=incoming[i])save.putInt("dial$i",incoming[i])
+            }
+            save.apply()
+            values=incoming
+        }
     }
     fun send(out:DataOutputStream){
         if(reply){reply=false;out.writeByte(4);out.flush()}
@@ -110,7 +181,29 @@ class StudioLink {
             out.flush()
         }
         val changes=synchronized(this){
-            if(pending.isEmpty())null else pending.toMap().also{pending.clear()}
+            val now=nowMs()
+            // A PC edit can supersede a phone echo before the writer sends it.
+            // Accept its newest snapshot after allowing for in flight packets.
+            if(conflict.isNotEmpty()){
+                val expired=conflict.keys.filter{now-(sent[it]?:now)>=1200}
+                if(expired.isNotEmpty()){
+                    val v=values!!.clone()
+                    val save=prefs.edit()
+                    for(i in expired){
+                        v[i]=conflict.remove(i)!!
+                        sent.remove(i);desired.remove(i)
+                        save.putInt("dial$i",v[i]).remove("changed$i")
+                    }
+                    save.apply();values=v
+                }
+            }
+            if(pending.isEmpty() || now<nextBatch)null else {
+                // Bound bursts to the receiver's 120 updates per second limit.
+                val batch=pending.entries.take(20).associate{it.key to it.value}
+                for(i in batch.keys){pending.remove(i);if(i>=0)sent[i]=now}
+                nextBatch=now+batch.size*10L
+                batch
+            }
         }
         changes?.forEach{(i,v)->out.writeByte(2);out.writeInt(i);out.writeInt(v)}
         val m=mask.getAndSet(null)

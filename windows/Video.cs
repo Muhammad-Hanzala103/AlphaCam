@@ -5,6 +5,13 @@ using System.Buffers.Binary;
 
 namespace AlphaCam;
 
+// The DirectShow readers subtract this value from Win32 GetTickCount as an
+// unsigned DWORD. A different epoch or a higher precision source can look stale.
+internal static class DeviceClock {
+    [DllImport("kernel32.dll",ExactSpelling=true)]
+    internal static extern int GetTickCount();
+}
+
 internal sealed class FrameStore : IDisposable {
     const int Slot=3840*2160*3/2;
     readonly MemoryMappedFile map = MemoryMappedFile.CreateOrOpen(@"Local\AlphaCam_Frame_v2",64+Slot*2);
@@ -44,7 +51,7 @@ internal sealed class FrameStore : IDisposable {
                 finally {view.SafeMemoryMappedViewHandle.ReleasePointer();}
             }
             view.Write(8,w); view.Write(12,h); view.Write(16,w);
-            view.Write(28,active); view.Write(32,Environment.TickCount);
+            view.Write(28,active); view.Write(32,DeviceClock.GetTickCount());
             view.Write(48,prior?serial:0);view.Write(52,1);view.Write(56,view.ReadInt64(40));
             view.Write(36,fps); view.Write(40,pts);
             Thread.MemoryBarrier();

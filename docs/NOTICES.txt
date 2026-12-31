@@ -1,4 +1,4 @@
-AlphaCam 0.9.1
+AlphaCam 0.11.0
 
 ONNX Runtime from Microsoft is licensed under the MIT License. See OnnxLicense.txt and OnnxNotices.txt.
 The MediaPipe Selfie Segmentation model from Google, converted by ONNX Community, is provided under Apache License 2.0. See Apache.txt.
@@ -7,18 +7,18 @@ OBS is a workflow reference only. No OBS plugins or code are bundled.
 
 Figtree by the Figtree Project Authors and Fraunces by the Fraunces Project Authors are bundled as static font instances under the SIL Open Font License 1.1. See latin-font-license.txt and heading-font-license.txt in the Windows package or the fonts directory of the Android assets.
 
-Opus 1.5.2 is included on Android and Windows. See Opus.txt for copyright and license terms.
+Opus 1.6.1 is included on Android and Windows. See Opus.txt for copyright and license terms.
 VB Audio Cable is separate software and is not distributed with AlphaCam.
-NAudio Core and WinMM 2.2.1. Copyright © Mark Heath 2023. The MIT license below applies to both NAudio and QRCoder.
+NAudio Core and WinMM 3.4.0. Copyright © Mark Heath 2026. The MIT license below applies to both NAudio and QRCoder.
 
 The Windows camera component adapts the DirectShow filter by rsxcore, PhoneCam revision 563daa5db6fdba400041f6c2753dfd5505933187. The complete MIT license is in Windows/PhoneCam.LICENSE.txt.
 
 ZXing Core 3.6.0 is provided under the Apache License 2.0. Copyright ZXing authors.
-Kotlin standard library 2.2.10 is provided under the Apache License 2.0. Copyright JetBrains and Kotlin contributors.
+Kotlin standard library 2.5.0 is provided under the Apache License 2.0. Copyright JetBrains and Kotlin contributors.
 See Apache.txt for the license terms. See LLVM.txt for compiler runtime notices.
 Android platform tools, OBS, VCam, and FFmpeg are not bundled.
 
-QRCoder 1.7.0
+QRCoder 1.10.0
 Copyright © 2013 to 2025 Raffael Herrmann. Copyright © 2024 to 2025 Shane Krueger. All rights reserved.
 MIT License
 
@@ -42,7 +42,8 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Google MediaPipe Tasks Vision 0.10.29 and the MediaPipe face and hand landmark model bundles, float16 version 1. Apache License 2.0. See Apache.txt.
+Google LiteRT 2.4.2 in the Android 9+ package is distributed under Apache License 2.0. See Apache.txt.
+Google MediaPipe Tasks Vision 1.5.0 (0.10.29 for Android 8) and the MediaPipe face and hand landmark model bundles, float16 version 1. Apache License 2.0. See Apache.txt.
 https://github.com/google-ai-edge/mediapipe
 https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker
 https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker

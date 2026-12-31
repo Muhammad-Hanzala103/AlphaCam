@@ -11,7 +11,7 @@ Increase separation between lights and shadows. Lower this if faces look harsh.
 Control color intensity. Zero makes the image monochrome.
 Balance cool light against warm light. High values add a red tint.
 Enhance fine edges. Strong sharpening also emphasizes camera noise.
-Crop and enlarge the frame. More zoom leaves less detail. Auto framing overrides pan and zoom while tracking.
+100% keeps the full view with Auto zoom off. With Auto zoom on, 100% uses its preset range and higher values set a zoom limit. More zoom leaves less detail.
 Flip the video horizontally for everyone, including text in your shot.
 Move the image sideways. Set zero to stop the movement.
 Hold video briefly to line it up with audio. Extra frames use memory and add latency.
@@ -47,9 +47,9 @@ Add bars for a different picture shape without changing stream size.
 Use the brightness of a local photo as a mask.
 Lift or darken midtones with less effect on black and white.
 Apply a supported camera color effect on the phone. High speed capture may disable it.
-Adjust phone exposure compensation in camera steps. Zero lets Adaptive light choose. High speed capture may restrict it.
+Adjust phone exposure compensation in camera steps. Zero lets Auto lighting choose. High speed capture may restrict it.
 Use camera exposure and noise controls. Sustained darkness can switch 60 to 30 FPS. Bright light can restore 60. Automatic switching pauses while recording or using flash.
-Camera face uses supported sensor detection. Face and eyes also uses the phone preview. Tap either preview to override. High speed focus can require 30 FPS.
+Continuous keeps focus without zoom. Face and eyes also uses the phone preview. Lock holds focus on supported lenses. Tap to refocus. Use 30 FPS for full control.
 Limit the video target in WiFi Auto. Audio, masks and protocol traffic are extra. Manual bitrate overrides this cap.
 Motion adaptive spends more on movement and backs off on slow links. Save data targets 2 to 4 Mbps for video. Select Auto bitrate first.
 Hair and hands refreshes the mask more often and refines its edges. Light saves processing. A busy system reduces work.

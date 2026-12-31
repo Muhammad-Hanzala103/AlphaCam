@@ -19,8 +19,8 @@ internal sealed class PhoneAudio : IDisposable {
     }
     public static bool CallMicPresent(){
         try{
-            for(int i=0;i<WaveInEvent.DeviceCount;i++)
-                if(WaveInEvent.GetCapabilities(i).ProductName.StartsWith("CABLE Output (VB-Audio",StringComparison.OrdinalIgnoreCase))return true;
+            for(int i=0;i<WaveIn.DeviceCount;i++)
+                if(WaveIn.GetCapabilities(i).ProductName.StartsWith("CABLE Output (VB-Audio",StringComparison.OrdinalIgnoreCase))return true;
         }catch(NAudio.MmException){}
         return false;
     }
@@ -33,7 +33,7 @@ internal sealed class PhoneAudio : IDisposable {
     readonly float[] pcm=new float[960];
     readonly byte[] bytes=new byte[2880];
     readonly IntPtr decoder;
-    WaveOutEvent? cable;
+    WaveOut? cable;
     BufferedWaveProvider? output;
     bool bridge;
     int sequence;
@@ -64,10 +64,10 @@ internal sealed class PhoneAudio : IDisposable {
             int device=Cable();
             if(device<0){Route="Cable unavailable • AlphaCam Mic only";return;}
             if(!CallMicPresent()){Route="Enable CABLE Output in Windows Sound";return;}
-            output=new BufferedWaveProvider(new WaveFormat(48000,24,1)){
-                BufferDuration=TimeSpan.FromMilliseconds(160),DiscardOnBufferOverflow=true,ReadFully=true
+            output=new BufferedWaveProvider(new WaveFormat(48000,24,1),TimeSpan.FromMilliseconds(160)){
+                DiscardOnBufferOverflow=true,ReadFully=true
             };
-            cable=new WaveOutEvent{DeviceNumber=device,DesiredLatency=60,NumberOfBuffers=3};
+            cable=new WaveOut{DeviceNumber=device,BufferMilliseconds=20,NumberOfBuffers=3};
             cable.Init(output);cable.Play();Route="AlphaCam Mic and CABLE Output";
         }catch(Exception){
             cable?.Dispose();cable=null;output=null;Route="Cable error • AlphaCam Mic only";
@@ -97,7 +97,7 @@ internal sealed class PhoneAudio : IDisposable {
         }
         sequence++;
         view.WriteArray(64+(sequence%8)*2880,bytes,0,2880);
-        view.Write(8,Environment.TickCount);
+        view.Write(8,DeviceClock.GetTickCount());
         Thread.MemoryBarrier();view.Write(4,sequence);
         output?.AddSamples(bytes,0,2880);
     }

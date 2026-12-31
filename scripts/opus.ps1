@@ -11,15 +11,16 @@ function Get-CheckedArchive($path,$url,$digest){
  if((Get-FileHash $path).Hash -ne $digest){throw "Archive mismatch $path"}
 }
 New-Item -Force -ItemType Directory .work/sys,dist/Windows,android/app/src/main/jniLibs/arm64-v8a | Out-Null
-Get-CheckedArchive .work/opus152.tar.gz https://downloads.xiph.org/releases/opus/opus-1.5.2.tar.gz '65C1D2F78B9F2FB20082C38CBE47C951AD5839345876E46941612EE87F9A7CE1'
-if(!(Test-Path .work/opus-1.5.2/include/opus.h)){tar.exe -xzf .work/opus152.tar.gz -C .work}
+Get-CheckedArchive .work/opus161.tar.gz https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz '6FFCB593207BE92584DF15B32466ED64BBEC99109F007C82205F0194572411A1'
+if(!(Test-Path .work/opus-1.6.1/include/opus.h)){tar.exe -xzf .work/opus161.tar.gz -C .work}
 if(!(Test-Path "$sys/include/jni.h")){
  Get-CheckedArchive .work/sys/sys.deb https://packages.termux.dev/apt/termux-main/pool/main/n/ndk-sysroot/ndk-sysroot_30_aarch64.deb '73502f9b04fce210c430c83bf9ae2b8e332ba5c319f3eb94a61ba5cef090f787'
  tar.exe -xf .work/sys/sys.deb -C .work/sys
  tar.exe -xf .work/sys/data.tar.xz -C .work/sys ./data/data/com.termux/files/usr/include
 }
-Copy-Item .work/opus-1.5.2/COPYING dist/Opus.txt
-Push-Location .work/opus-1.5.2
+Copy-Item .work/opus-1.6.1/COPYING dist/Opus.txt
+Copy-Item dist/Opus.txt android/app/src/main/assets/Opus.txt
+Push-Location .work/opus-1.6.1
 try{
  $sources=foreach($mk in 'opus','silk','celt'){
     $lines=(Get-Content -Raw "$($mk)_sources.mk") -replace '\\\r?\n',' '
@@ -28,7 +29,7 @@ try{
  if($sources.Count -lt 100){throw 'Incomplete Opus source list'}
  $common=@('-O2','-DOPUS_BUILD','-DHAVE_LRINTF','-DHAVE_LRINT','-DUSE_ALLOCA','-Iinclude','-I.','-Icelt','-Isilk','-Isilk/float','-std=gnu11','-Wno-deprecated-declarations')
  $win="$base/dist/Windows/AlphaOpus.dll"
- if(!(Test-Path $win)){
+ if(!(Test-Path $win) -or (Get-Item $win).LastWriteTimeUtc -lt (Get-Item "$base/.work/opus161.tar.gz").LastWriteTimeUtc){
    & "$bin/clang.exe" @common -DDLL_EXPORT -shared -static @sources -o $win
    if($LASTEXITCODE){throw 'Windows Opus build failed'}
  }

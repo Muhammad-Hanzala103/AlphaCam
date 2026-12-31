@@ -114,7 +114,7 @@ public class Capture extends Service {
         long focusRun;
         int w,h,requested;
         volatile boolean ready;
-        final StudioLink effects=new StudioLink();
+        final StudioLink effects=new StudioLink(Capture.this);
         Range<Integer> limits;
         long sentBytes;
         volatile int revision;
@@ -142,7 +142,9 @@ public class Capture extends Service {
         int wantedFps,autoEv,motion=35,shareRate,dimSamples,brightSamples,sendPressure;
         boolean dimMode;
         long switchTime,manualUntil,lastFaceTime,lastMeter,eyeTime;
-        int faceX,faceY;
+        int faceX,faceY,continuousMode;
+        boolean focusLocked;
+        Integer lastAfState;
         int option(int i,int fallback){
             int[] v=effects.getValues();
             return v==null?fallback:v[i];
@@ -175,6 +177,7 @@ public class Capture extends Service {
         final CameraCaptureSession.CaptureCallback faces=new CameraCaptureSession.CaptureCallback(){
             public void onCaptureCompleted(CameraCaptureSession s,CaptureRequest r,TotalCaptureResult result){
                 if(s!=session || !ready || option(51,1)==0 || highSpeed)return;
+                lastAfState=result.get(CaptureResult.CONTROL_AF_STATE);
                 long now=SystemClock.elapsedRealtime();
                 if(now-eyeTime<850 || now-manualUntil<0 || now-lastFaceTime<350)return;
                 var list=result.get(CaptureResult.STATISTICS_FACES);
@@ -202,7 +205,7 @@ public class Capture extends Service {
                 }
                 eyeTime=SystemClock.elapsedRealtime();
                 int crop=Math.min(a.height(),a.width()*9/16);
-                track(a.left+Math.round(x*a.width()),a.top+(a.height()-crop)/2+Math.round(y*crop),null);
+                track(a.left+Math.round(x*a.width()),a.top+(a.height()-crop)/2+Math.round(y*crop),lastAfState);
             });
         }
         void clearFace(){
@@ -464,7 +467,7 @@ public class Capture extends Service {
             });
         }
         void releaseEncoder(){
-            ready=false;hasPreview=false;lastFaceTime=0;appliedNoise=appliedFace=-1;revision++;focusRun++;lightChange++;focusBuilder=null;af=false;hasLight=false;lit=false;
+            ready=false;hasPreview=false;lastFaceTime=manualUntil=eyeTime=0;focusLocked=false;lastAfState=null;appliedNoise=appliedFace=-1;revision++;focusRun++;lightChange++;focusBuilder=null;af=false;hasLight=false;lit=false;
             if(session!=null){try{session.stopRepeating();}catch(Exception ignored){}session.close();session=null;}
             if(codec!=null){try{codec.stop();}catch(Exception ignored){}codec.release();codec=null;}
             if(input!=null){input.release();input=null;}
@@ -656,8 +659,11 @@ public class Capture extends Service {
                     req.set(CaptureRequest.SCALER_ROTATE_AND_CROP,CaptureRequest.SCALER_ROTATE_AND_CROP_NONE);
                 for(Surface s:targets)req.addTarget(s);
                 var ranges=props.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES);
-                boolean continuous=has(props.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES),CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO);
-                if(continuous)req.set(CaptureRequest.CONTROL_AF_MODE,CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO);
+                int[] focusModes=props.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES);
+                continuousMode=has(focusModes,CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO)
+                    ?CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO:CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE;
+                boolean continuous=has(focusModes,continuousMode);
+                if(continuous)req.set(CaptureRequest.CONTROL_AF_MODE,continuousMode);
                 if(highSpeed)req.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE,new Range<>(sensorFps,sensorFps));
                 else {
                     if(ranges!=null)Arrays.stream(ranges).filter(r->r.getUpper()==targetFps).max(Comparator.comparingInt(r->r.getLower()))
@@ -667,7 +673,11 @@ public class Capture extends Service {
                         req.set(CaptureRequest.EDGE_MODE,CaptureRequest.EDGE_MODE_HIGH_QUALITY);
                     if(has(props.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES),CaptureRequest.NOISE_REDUCTION_MODE_FAST))
                         req.set(CaptureRequest.NOISE_REDUCTION_MODE,CaptureRequest.NOISE_REDUCTION_MODE_FAST);
-                    if(has(props.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_ANTIBANDING_MODES),CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_50HZ))
+                    if(targetFps==30 && has(props.get(CameraCharacteristics.TONEMAP_AVAILABLE_TONE_MAP_MODES),CaptureRequest.TONEMAP_MODE_HIGH_QUALITY))
+                        req.set(CaptureRequest.TONEMAP_MODE,CaptureRequest.TONEMAP_MODE_HIGH_QUALITY);
+                    if(has(props.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_ANTIBANDING_MODES),CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO))
+                        req.set(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE,CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_AUTO);
+                    else if(has(props.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_ANTIBANDING_MODES),CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_50HZ))
                         req.set(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE,CaptureRequest.CONTROL_AE_ANTIBANDING_MODE_50HZ);
                     if(has(props.get(CameraCharacteristics.CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES),CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF))
                         req.set(CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE,CaptureRequest.CONTROL_VIDEO_STABILIZATION_MODE_OFF);
@@ -710,7 +720,32 @@ public class Capture extends Service {
             int[] values=effects.getValues();
             if(closed || session==null || focusBuilder==null || values==null)return;
             int look=values[48],ev=values[49];
+            if(values[51]==0 && (highSpeed || !af)){
+                effects.update(51,1);
+                message("Focus lock unavailable. Try the rear camera at 30 FPS.");
+                values=effects.getValues();
+            }
             if(!highSpeed){
+                boolean lock=values[51]==0;
+                if(af && lock!=focusLocked){
+                    try{
+                        ++focusRun;
+                        manualUntil=lastFaceTime=0;
+                        focusBuilder.set(CaptureRequest.CONTROL_AF_MODE,continuousMode);
+                        focusBuilder.set(CaptureRequest.CONTROL_AF_REGIONS,null);
+                        focusBuilder.set(CaptureRequest.CONTROL_AE_REGIONS,null);
+                        focusBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER,lock
+                            ?CaptureRequest.CONTROL_AF_TRIGGER_START:CaptureRequest.CONTROL_AF_TRIGGER_CANCEL);
+                        session.capture(focusBuilder.build(),null,handler);
+                        focusBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
+                        repeat(focusBuilder,null);
+                        focusLocked=lock;
+                    }catch(Exception e){
+                        focusBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
+                        effects.update(51,focusLocked?0:1);
+                        message("Focus mode unavailable on this camera");
+                    }
+                }
                 if(values[50]==0 || values[49]!=0)autoEv=0;
                 ev+=autoEv;
                 int[] modes=props.get(CameraCharacteristics.STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES);
@@ -809,7 +844,8 @@ public class Capture extends Service {
                     session.capture(req.build(),null,handler);
                     req.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
                     session.setRepeatingRequest(req.build(),null,handler);
-                    message("Focusing. Continuous AF resumes in 3 seconds.");
+                    if(focusLocked){message("Focus locked. Tap again to refocus.");return;}
+                    message("Focusing. Autofocus resumes in 3 seconds.");
                 }catch(Exception error){message("Focus request unavailable");}
                 handler.postDelayed(()->{
                     if(closed||token!=focusRun||focusBuilder==null)return;
@@ -818,7 +854,7 @@ public class Capture extends Service {
                         session.capture(focusBuilder.build(),null,handler);
                         focusBuilder.set(CaptureRequest.CONTROL_AF_REGIONS,null);
                         focusBuilder.set(CaptureRequest.CONTROL_AE_REGIONS,null);
-                        focusBuilder.set(CaptureRequest.CONTROL_AF_MODE,CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_VIDEO);
+                        focusBuilder.set(CaptureRequest.CONTROL_AF_MODE,continuousMode);
                         focusBuilder.set(CaptureRequest.CONTROL_AF_TRIGGER,CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
                         repeat(focusBuilder,null);
                     }catch(Exception e){message("Restart video to reset focus");}

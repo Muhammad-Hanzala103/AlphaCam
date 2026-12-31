@@ -25,7 +25,11 @@ internal sealed class StudioBus {
                 var v=(int[])Value.Values.Clone();
                 Effects.Presets[value].CopyTo(v,20);Value=new(v);
             }else if(index==-4)Value=Value.Scene(value);
-            else if(index==-3)Value=Effects.Default;
+            else if(index==-5){
+                var frame=(int[])Value.Values.Clone();
+                foreach(int i in new[]{13,42,43,56})frame[i]=Effects.Dials[i].Value;
+                Value=new(frame);
+            }else if(index==-3)Value=Effects.Default;
             else Value=Value.Change(index,value);
         }
         Changed?.Invoke();

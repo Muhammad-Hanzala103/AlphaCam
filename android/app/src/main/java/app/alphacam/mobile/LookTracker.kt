@@ -133,7 +133,11 @@ internal class LookTracker {
     }
     fun close(){
         closed=true
-        worker.execute{runCatching{face?.close()};runCatching{hands?.close()}}
+        worker.execute{
+            try{face?.close()}catch(_:RuntimeException){android.util.Log.w("AlphaCam","Face tracker close failed")}
+            try{hands?.close()}catch(_:RuntimeException){android.util.Log.w("AlphaCam","Hand tracker close failed")}
+            face=null;hands=null
+        }
         worker.shutdown()
     }
 }

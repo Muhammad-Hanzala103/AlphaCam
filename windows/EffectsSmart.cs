@@ -28,6 +28,7 @@ internal sealed class SmartFrame {
         if(values[56]!=0 && face!=null){
             double size=(face[3]-face[1])/10000d;
             z=Math.Clamp((values[56]==2?48:36)/size,110,values[56]==2?180:142);
+            if(values[13]>100)z=Math.Min(z,values[13]);
             double span=1-100/z;
             x=Math.Clamp(((face[0]+face[2])/20000d-.5)*200/span,-100,100);
             y=Math.Clamp(((face[1]+face[3])/20000d-.5+.075*100/z)*200/span,-100,100);
