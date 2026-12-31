@@ -95,7 +95,8 @@ internal sealed class Backdrop:IDisposable {
             byte[]? recycled=null;
             while(true){
                 byte[] next=recycled??Interlocked.Exchange(ref spare,null)??new byte[size];
-                await p.StandardOutput.BaseStream.ReadExactlyAsync(next);
+                // Read on the worker even when the first frame was requested from Settings.
+                await p.StandardOutput.BaseStream.ReadExactlyAsync(next).ConfigureAwait(false);
                 recycled=Interlocked.Exchange(ref pending,next);
             }
         }catch(Exception){}

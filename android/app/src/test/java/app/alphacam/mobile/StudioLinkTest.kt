@@ -25,6 +25,24 @@ class StudioLinkTest {
         phone.receive(DataInputStream(input.toByteArray().inputStream()),0,8,pc.size)
         return ByteArrayOutputStream().apply{phone.send(DataOutputStream(this))}.toByteArray()
     }
+    @Test fun allSlidersHaveNamesHintsAndFormattedRanges(){
+        val guides=SliderGuide.read(java.io.File("src/main/assets/sliders.txt").readLines())
+        val sliders=StudioLink.dials.indices.filter{
+            val d=StudioLink.dials[it]
+            d.options==null && d.max-d.min>1
+        }
+        check(sliders.toSet()==guides.keys)
+        for(i in sliders){
+            val d=StudioLink.dials[i]
+            val guide=guides.getValue(i)
+            check(d.label.isNotBlank() && guide.hint.length>15)
+            check(guide.format(d.min)!=guide.format(d.max))
+        }
+        check(guides.getValue(13).format(125)=="125%")
+        check(guides.getValue(20).format(-6)=="-6 dB")
+        check(guides.getValue(21).format(-80)=="Off")
+        check(guides.getValue(49).format(-3)=="-3")
+    }
     @Test fun offlineEditsAndLiveChanges(){
         val idle=StudioLink(prefs,true)
         idle.update(51,2)

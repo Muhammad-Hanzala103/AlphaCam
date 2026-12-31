@@ -4,7 +4,7 @@ Use an Android phone as a webcam or microphone on a Windows PC. Connect over you
 
 **[Android 9 and newer](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/latest/download/AlphaCam.apk)** · **[Android 8](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/latest/download/AlphaCamAndroid8.apk)** · **[Download for Windows](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/latest/download/AlphaCamWindows.zip)** · [Release notes and checksums](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/latest)
 
-**[v0.11.0](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/tag/v0.11.0)** · **Android 8+** · **Windows x64** · **Kotlin and Rust** · **[MIT](LICENSE)**
+**[v0.11.1](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/tag/v0.11.1)** · **Android 8+** · **Windows x64** · **Kotlin and Rust** · **[MIT](LICENSE)**
 
 [Setup](#install-and-pair) · [Studio](#live-studio) · [Recording](#record-locally) · [Camera](#camera-controls) · [Microphone](#microphone) · [Troubleshooting](#connection-help) · [Architecture](#architecture) · [Tests](#verification-and-limits) · [Contributing](#contributing)
 
@@ -34,9 +34,13 @@ No development SDK is required to use WiFi. Available frame rates, lens controls
 
 ## Live studio
 
-Install Windows 0.11.0 first, then Android 0.11.0. Paired devices keep their credentials. On Android 17 or later allow local network access for WiFi. USB remains available without this permission.
+![Video filters showing names, descriptions, current values and ranges](docs/VideoControls.png)
+
+Install Windows 0.11.1 first, then Android 0.11.1. Paired devices keep their credentials. On Android 17 or later allow local network access for WiFi. USB remains available without this permission.
 
 On your phone, tap **Camera** on the home screen. You can edit controls before you connect. The phone shows the last known values and sends only your pending edits when you reconnect. Windows supplies the other values. The live session synchronizes changes from either screen. To keep a recording private, file choices and recording permission stay on Windows. The studio resets when the Windows app exits.
+
+Each slider shows its name, current value, range and a short description. Select **?** for more detail. For example, **Video exposure** adjusts the processed picture while **Camera exposure** adjusts light during capture. **Recording bitrate** changes the saved file, and **Live video bitrate** changes the stream.
 
 On Windows open **Settings → Camera**. Drag the sliders or use the arrow keys. Use **Original camera** to remove effects and return to continuous autofocus and automatic light without changing audio, recording or stream resolution. **Full frame** clears zoom and pan without changing your focus mode. These two actions work on either device.
 
@@ -157,6 +161,7 @@ See [BUILD.md](BUILD.md) for SDKs, dependencies, compilation, packaging and gene
 
 ## Versions and next steps
 
+* **0.11.1** keeps names and values visible for all 37 effect sliders, adds range labels and explanations on both platforms, and keeps video backgrounds reading frames when the settings window is busy.
 * **0.11.0** adds a phone camera panel before connection, desktop sliders, separate autofocus and zoom, a Start menu shortcut and standby while waiting. Video runs at the selected stream settings when connected, even with the preview hidden.
 * **0.10.0** adds Smart camera, adaptive light, shared WiFi controls, tap focus on the PC, guided portrait edges, reaction stickers and a video only launch default. Windows includes an aperture icon and tray controls.
 * **0.9.1** targets Android 17, adds explicit backup exclusions, uses the Android platform trust manager with a verified PC certificate, formats camera status with Android resources, and fixes connection and discovery reliability (Android multicast discovery lock and socket reuse on retries, Windows auto-discovery no longer clears manual IP/route selection while Settings is open, session phone-IP caching, clearer TLS/version mismatch errors, and non-throwing video queue offers).

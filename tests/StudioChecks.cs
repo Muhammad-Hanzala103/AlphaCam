@@ -4,6 +4,7 @@ static class StudioChecks {
     public static void Run(Action<bool,string> check){
         var bus=new StudioBus();
         check(Effects.Help.Length==Effects.Dials.Length && Effects.Help.All(x=>x.Length>20),"one explanation for each dial");
+        SliderChecks.Run(check);
         for(int mode=0;mode<Effects.Scenes.Length;mode++){
             var result=bus.Value.Scene(mode).Values;
             check(result[56]==0 && result[13]==100,"preset keeps full view "+mode);

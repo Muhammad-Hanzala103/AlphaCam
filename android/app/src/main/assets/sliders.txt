@@ -1,0 +1,37 @@
+2|#%|Brightens the person without lifting the background.
+3|# / 5|Softens the background in Portrait blur mode.
+5|#%|Removes a wider range of colors around the key.
+6|#%|Blends the edges of the cutout into the background.
+8|#|Makes the video darker or brighter after capture.
+9|#%|Adjusts the difference between light and dark areas.
+10|#%|Changes color intensity. Zero gives black and white.
+11|#|Move left for cooler colors or right for warmer colors.
+12|#%|Brings out fine details and edges.
+13|#%|Crops the view or limits automatic zoom above 100%.
+15|#|Moves the picture sideways. Zero stops movement.
+16|# ms|Delays video to match sound that arrives late.
+17|#%|Sets how clearly the selected photo covers the video.
+18|#°|Shifts all colors, including skin tones.
+20|# dB|Raises or lowers the microphone volume.
+21|# dB|Mutes sounds quieter than this level.
+22|# dB|Turns down quiet sounds gradually below this level.
+23|# dB|Reduces loud sounds above this level.
+24|# : 1|Sets how strongly loud sounds are compressed.
+25|# dB|Caps the output level to prevent harsh peaks.
+26|# ms|Sets how quickly compression starts.
+27|# ms|Sets how long volume takes to return to normal.
+28|# Hz|Reduces low rumble below this frequency.
+29|# dB|Adjusts the depth of low notes in your voice.
+30|# dB|Adjusts the clarity of speech.
+31|# dB|Adjusts the brightness of high sounds.
+32|#%|Softens harsh S sounds in speech.
+36|# Mbps|Controls video detail and file size for recordings.
+41|# ms|Delays recorded audio to match the picture.
+42|#%|Moves a zoomed view left or right.
+43|#%|Moves a zoomed view up or down.
+47|#%|Adjusts brightness in the middle tones.
+49|#|Adjusts camera brightness in steps. Zero allows Auto.
+52|# Mbps|Caps video data on WiFi when bitrate is Auto.
+55|#%|Trims uncertain edges near your chair and shoulders.
+57|#%|Smooths small variations in skin texture.
+58|#%|Gently shifts the eyes toward the camera.

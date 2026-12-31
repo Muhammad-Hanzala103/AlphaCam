@@ -140,15 +140,15 @@ sealed partial class Studio:Form {
         foot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         foot.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,174));
         connect.Margin=new Padding(4,13,0,9);foot.Controls.Add(status,0,0);foot.Controls.Add(connect,1,0);grid.Controls.Add(foot,0,2);
-        quality.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,46));
-        quality.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,34));
+        quality.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,42));
+        quality.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,38));
         quality.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,20));
         quality.RowStyles.Add(new RowStyle(SizeType.Absolute,22));
         quality.RowStyles.Add(new RowStyle(SizeType.Percent,100));
-        quality.Controls.Add(TextLine("RESOLUTION",9,Teal,true),0,0);
-        var rateText=TextLine("Bitrate   Auto",9,Teal,true);
+        quality.Controls.Add(TextLine("Resolution",10,Ink,true),0,0);
+        var rateText=TextLine("Live bitrate   Auto",10,Teal,true);
         quality.Controls.Add(rateText,1,0);
-        bitrate.ValueChanged+=(_,_)=>rateText.Text="Bitrate   "+(SelectedRate==0?"Auto":SelectedRate+" Mbps");
+        bitrate.ValueChanged+=(_,_)=>rateText.Text="Live bitrate   "+(SelectedRate==0?"Auto":SelectedRate+" Mbps");
         bitrate.AccessibleDescription="Slide left for Auto, or choose 2 to 40 Mbps";
         resolution.Items.AddRange(["720p   /   30 FPS","1080p   /   30 FPS","720p   /   60 FPS","1080p   /   60 FPS"]);
         quality.Controls.Add(resolution,0,1);quality.Controls.Add(bitrate,1,1);quality.Controls.Add(apply,2,1);
@@ -166,7 +166,7 @@ sealed partial class Studio:Form {
         };
         routes.SelectedIndexChanged+=(_,_)=>phoneAddress.Visible=routes.SelectedItem is Route {Serial:null};
         routes.AccessibleName="Connection";phoneAddress.AccessibleName="Phone WiFi address";
-        resolution.AccessibleName="Resolution and stream frame rate";bitrate.AccessibleName="Video bitrate";
+        resolution.AccessibleName="Resolution and stream frame rate";bitrate.AccessibleName="Live video bitrate";
         view.Paint+=(_,e)=>{
             if(studio.Value.Values[60]==0 || showingQR || view.Image is not Image img)return;
             var area=PreviewBounds(img);

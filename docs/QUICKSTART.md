@@ -1,10 +1,12 @@
-# AlphaCam 0.11.0
+# AlphaCam 0.11.1
 
 ## Live studio
 
-Install Windows 0.11.0 first, then Android 0.11.0. Paired devices keep their credentials. On Android 17 or later allow local network access for WiFi. USB remains available without this permission.
+Install Windows 0.11.1 first, then Android 0.11.1. Paired devices keep their credentials. On Android 17 or later allow local network access for WiFi. USB remains available without this permission.
 
 On your phone, tap **Camera** on the home screen. You can edit controls before you connect. The phone shows the last known values and sends only your pending edits when you reconnect. Windows supplies the other values. The live session synchronizes changes from either screen. To keep a recording private, file choices and recording permission stay on Windows. The studio resets when the Windows app exits.
+
+Each slider shows its name, current value, range and a short description. Select **?** for more detail. For example, **Video exposure** adjusts the processed picture while **Camera exposure** adjusts light during capture. **Recording bitrate** changes the saved file, and **Live video bitrate** changes the stream.
 
 On Windows open **Settings → Camera**. Drag the sliders or use the arrow keys. Use **Original camera** to remove effects and return to continuous autofocus and automatic light without changing audio, recording or stream resolution. **Full frame** clears zoom and pan without changing your focus mode. These two actions work on either device.
 

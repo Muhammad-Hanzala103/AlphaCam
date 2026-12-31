@@ -7,7 +7,7 @@
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <PlatformTarget>x64</PlatformTarget>
-    <Version>0.11.0</Version>
+    <Version>0.11.1</Version>
     <ApplicationIcon>AlphaCam.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>
@@ -16,6 +16,7 @@
     <PackageReference Include="QRCoder" Version="1.10.0" />
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
     <EmbeddedResource Include="../android/app/src/main/assets/effects.txt" LogicalName="effects.txt" />
+    <EmbeddedResource Include="../android/app/src/main/assets/sliders.txt" LogicalName="sliders.txt" />
     <EmbeddedResource Include="../.work/person.onnx" LogicalName="person.onnx" />
   </ItemGroup>
   <!-- ONNX includes linker inputs for native projects. The desktop app loads its DLLs. -->

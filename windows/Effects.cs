@@ -4,61 +4,76 @@ namespace AlphaCam;
 
 // AC07 uses fixed indices and big endian signed values. Never transmit file paths.
 internal sealed record Dial(string Name,int Min,int Max,int Value,string? Options=null);
+internal sealed record SliderGuide(string Pattern,string Hint){
+    public string Format(int value)=>value==-80 && Pattern=="# dB"?"Off":Pattern.Replace("#",value.ToString());
+    public static readonly Dictionary<int,SliderGuide> All=Read();
+    static Dictionary<int,SliderGuide> Read(){
+        using var stream=typeof(SliderGuide).Assembly.GetManifestResourceStream("sliders.txt")!;
+        using var reader=new StreamReader(stream);
+        var guides=new Dictionary<int,SliderGuide>();
+        while(reader.ReadLine() is string row){
+            if(string.IsNullOrWhiteSpace(row))continue;
+            string[] parts=row.Split('|',3);
+            guides.Add(int.Parse(parts[0]),new(parts[1],parts[2]));
+        }
+        return guides;
+    }
+}
 internal sealed class Effects {
     public static readonly Dial[] Dials=[
         new("Background",0,8,0,"Off|Portrait blur|Remove to green|Solid color|Photo|Looping video|Green screen|Blue screen|Luma key"),
         new("Portrait AI",0,1,0,"PC|Phone"),
         new("Face light",0,100,0),
-        new("Blur radius",1,5,3),
+        new("Background blur",1,5,3),
         new("Backdrop",0,5,0,"Charcoal|White|Studio blue|Forest|Green|Black"),
-        new("Key threshold",0,100,35),
+        new("Key sensitivity",0,100,35),
         new("Edge softness",1,100,20),
         new("Key fill",0,3,0,"Solid color|Photo|Looping video|Blur"),
-        new("Exposure",-60,60,0),
+        new("Video exposure",-60,60,0),
         new("Contrast",50,160,100),
         new("Saturation",0,175,100),
         new("Warmth",-40,40,0),
-        new("Sharpen",0,100,0),
+        new("Sharpness",0,100,0),
         new("Zoom amount",100,200,100),
         new("Mirror",0,1,0),
         new("Scroll speed",-50,50,0),
-        new("Render delay ms",0,200,0),
-        new("Photo overlay %",0,100,0),
-        new("Hue degrees",-180,180,0),
+        new("Video delay",0,200,0),
+        new("Photo opacity",0,100,0),
+        new("Hue",-180,180,0),
         new("Tone curve",0,4,0,"Neutral|Soft film|High contrast|Lift shadows|Custom LUT"),
-        new("Gain dB",-24,24,0),
-        new("Noise gate dB",-80,-10,-80),
-        new("Expander dB",-80,-10,-80),
-        new("Compressor dB",-48,0,0),
-        new("Ratio",1,12,4),
-        new("Limiter dB",-24,0,0),
-        new("Attack ms",1,80,5),
-        new("Release ms",5,600,80),
-        new("High pass Hz",0,250,0),
-        new("Bass dB",-12,12,0),
-        new("Mid dB",-12,12,0),
-        new("Treble dB",-12,12,0),
-        new("De esser %",0,100,0),
+        new("Microphone gain",-24,24,0),
+        new("Noise gate",-80,-10,-80),
+        new("Expander",-80,-10,-80),
+        new("Compressor threshold",-48,0,0),
+        new("Compression ratio",1,12,4),
+        new("Limiter ceiling",-24,0,0),
+        new("Attack time",1,80,5),
+        new("Release time",5,600,80),
+        new("Low cut",0,250,0),
+        new("Bass",-12,12,0),
+        new("Midrange",-12,12,0),
+        new("Treble",-12,12,0),
+        new("De esser",0,100,0),
         new("Invert polarity",0,1,0),
         new("Noise suppression",0,1,0),
         new("Recording mode",0,3,0,"Video with mic|Video only|Microphone WAV|Video plus separate WAV"),
-        new("Video Mbps",2,60,16),
+        new("Recording bitrate",2,60,16),
         new("Recording FPS",0,2,0,"Match camera|30 FPS|60 FPS"),
         new("Audio kbps",0,3,3,"128|192|256|320"),
         new("Container",0,1,0,"MKV|MP4"),
         new("Video encoder",0,2,0,"Software AVC|NVIDIA AVC|Intel AVC"),
-        new("Audio offset ms",0,500,0),
-        new("Pan horizontal",-100,100,0),
-        new("Pan vertical",-100,100,0),
+        new("Audio delay",0,500,0),
+        new("Horizontal position",-100,100,0),
+        new("Vertical position",-100,100,0),
         new("Custom key",0,4,0,"Use selected key|Red|Yellow|Cyan|Magenta"),
         new("Letterbox",0,3,0,"Original|Square|Cinema|4 by 3"),
         new("Photo mask",0,2,0,"Off|Luma mask|Inverted mask"),
-        new("Gamma %",50,180,100),
+        new("Gamma",50,180,100),
         new("Phone look",0,8,0,"Off|Mono|Negative|Solarize|Sepia|Posterize|Whiteboard|Blackboard|Aqua"),
         new("Camera exposure",-6,6,0),
         new("Auto lighting",0,1,1),
         new("Autofocus",0,2,1,"Lock focus|Continuous|Face and eyes"),
-        new("WiFi limit (Mbps)",2,24,10),
+        new("WiFi bitrate limit",2,24,10),
         new("WiFi policy",0,1,0,"Motion adaptive|Save data"),
         new("Portrait detail",0,2,2,"Light|Balanced|Hair and hands"),
         new("Chair cleanup",0,100,0),

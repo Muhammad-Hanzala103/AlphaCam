@@ -10,6 +10,8 @@
     <string name="prefer_wifi">Prefer WiFi when opening AlphaCam</string>
     <string name="dim_screen">Dim the screen during streaming</string>
     <string name="fps">%1$d FPS</string>
+    <string name="bitrate_title">Live video bitrate</string>
+    <string name="bitrate_help">Higher values send more detail and use more data. Turn off Auto to choose 2 to 40 Mbps.</string>
     <string name="auto_bitrate">Auto bitrate</string>
     <string name="auto_mbps">Auto   •   %1$.1f Mbps</string>
     <string name="target_mbps">Target   •   %1$d Mbps</string>

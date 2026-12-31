@@ -11,8 +11,8 @@ android {
         applicationId = "app.alphacam.mobile"
         minSdk = if(modern) 28 else 26
         targetSdk = 37
-        versionCode = 13
-        versionName = "0.11.0"
+        versionCode = 14
+        versionName = "0.11.1"
     }
     packaging { jniLibs { useLegacyPackaging = true } }
     compileOptions {

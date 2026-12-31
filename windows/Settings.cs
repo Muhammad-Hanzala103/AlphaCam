@@ -81,10 +81,25 @@ sealed partial class Studio {
         void AddDials(FlowLayoutPanel page,int[] ids){
             foreach(int index in ids){
                 var dial=Effects.Dials[index];
-                var line=new TableLayoutPanel{Height=46,Width=427,ColumnCount=3,RowCount=1,Margin=new Padding(3,3,0,3)};
+                if(dial.Options==null && dial.Max-dial.Min>1){
+                    var slider=new SliderRow(index,studio.Value.Values[index],
+                        n=>studio.Set(index,n),()=>StudioTheme.Show(form,Effects.Help[index],dial.Name));
+                    void Fit(){
+                        int room=page.ClientSize.Width-page.Padding.Horizontal-slider.Margin.Horizontal-3;
+                        if(room>0)slider.Size=new Size(room,slider.LogicalToDeviceUnits(102));
+                    }
+                    slider.HandleCreated+=(_,_)=>Fit();
+                    page.ClientSizeChanged+=(_,_)=>Fit();
+                    refreshers.Add(()=>{if(page.Visible)slider.Sync(studio.Value.Values[index]);});
+                    page.Controls.Add(slider);
+                    Fit();
+                    continue;
+                }
+                var line=new TableLayoutPanel{Height=46,Width=445,ColumnCount=3,RowCount=1,Margin=new Padding(3,3,0,3)};
+                line.RowStyles.Add(new RowStyle(SizeType.Percent,100));
                 line.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,164));line.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
                 line.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,42));
-                var details=ActionButton("ⓘ");
+                var details=ActionButton("?");
                 details.AccessibleName="About "+dial.Name;details.AccessibleDescription=Effects.Help[index];
                 details.Margin=new Padding(3,1,1,1);details.BackColor=Bg;details.ForeColor=Teal;
                 details.Click+=(_,_)=>StudioTheme.Show(form,Effects.Help[index],dial.Name);
@@ -106,19 +121,6 @@ sealed partial class Studio {
                     input.SelectionChangeCommitted+=(_,_)=>studio.Set(index,input.SelectedIndex);
                     refreshers.Add(()=>{if(page.Visible && !input.DroppedDown)input.SelectedIndex=studio.Value.Values[index];});
                     line.Controls.Add(input,1,0);
-                }else{
-                    var input=new TrackBar{Minimum=dial.Min,Maximum=dial.Max,Value=studio.Value.Values[index],
-                        AccessibleName=dial.Name,AccessibleDescription=Effects.Help[index],BackColor=Card,AutoSize=false,
-                        Dock=DockStyle.Fill,TickStyle=TickStyle.None,LargeChange=Math.Max(1,(dial.Max-dial.Min)/10),Margin=new Padding(0,10,0,0)};
-                    var readout=TextLine(input.Value.ToString(),10,Teal);
-                    var control=new TableLayoutPanel{Dock=DockStyle.Fill,Margin=Padding.Empty,RowCount=1,ColumnCount=2};
-                    control.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
-                    control.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,48));
-                    input.ValueChanged+=(_,_)=>readout.Text=input.Value.ToString();
-                    input.Scroll+=(_,_)=>studio.Set(index,input.Value);
-                    refreshers.Add(()=>{if(page.Visible && !input.Capture)input.Value=studio.Value.Values[index];});
-                    control.Controls.Add(input,0,0);control.Controls.Add(readout,1,0);
-                    line.Controls.Add(control,1,0);
                 }
                 page.Controls.Add(line);
             }
@@ -135,7 +137,7 @@ sealed partial class Studio {
         full.Click+=(_,_)=>studio.Set(-5,0);
         video.Controls.Add(resets);
         AddDials(video,[51,50,49,56,13]);
-        Note(video,"Start video on your phone to change resolution and bitrate. Choose Apply to send them.");
+        Note(video,"Start video to change quality. Move bitrate fully left for Auto or choose 2 to 40 Mbps. Higher values use more data. Choose Apply.");
         Place(video,quality,65);Place(video,qualityNote,40);
         Place(video,orientationButton,40);Place(video,focusButton,40);Place(video,flashButton,40);
         Note(video,"Flash needs a supported lens. Click the live preview to focus. High speed capture may switch to 30 FPS.");
@@ -205,7 +207,7 @@ sealed partial class Studio {
                     int mode=i;
                     Tool(Effects.Scenes[i],()=>studio.Set(-4,mode));
                 }
-                Note(page,"Tap the info button for benefits, requirements and tradeoffs.");
+                Note(page,"Select ? for details about a control.");
             }
             if(tab==2){
                 var presets=Selector();presets.Dock=DockStyle.None;presets.Width=420;presets.AccessibleName="Voice preset";
@@ -221,16 +223,20 @@ sealed partial class Studio {
                 });
             }
             if(tab==3){
-                var status=Note(page,"Ready");status.ForeColor=Teal;
+                const string waiting="Start a stream to record or allow recording controls on your phone.";
+                var status=Note(page,rx?.IsLive==true?"Ready":waiting);status.ForeColor=Teal;
                 var allow=Toggle(page,"Allow phone recording controls until disconnect",studio.Remote);
+                allow.Visible=rx?.IsLive==true;
                 bool syncingAllow=false;
                 allow.CheckedChanged+=(_,_)=>{if(!syncingAllow){studio.Remote=allow.Checked;studio.Notify();}};
                 Tool("Start recording",()=>{if(rx!=null)studio.Record(true,rx);else studio.RecordNote="Start the receiver first.";});
                 Tool("Stop recording",()=>studio.Stop());
                 refreshers.Add(()=>{
-                    allow.Enabled=rx?.IsLive==true;
+                    if(!page.Visible)return;
+                    bool live=rx?.IsLive==true;
+                    allow.Visible=live;
                     if(allow.Checked!=studio.Remote){syncingAllow=true;allow.Checked=studio.Remote;syncingAllow=false;}
-                    status.Text=studio.RecordNote.Length==0?"Ready":studio.RecordNote;
+                    status.Text=studio.RecordNote.Length==0?(live?"Ready":waiting):studio.RecordNote;
                 });
             }
             int[] ids=tab switch{

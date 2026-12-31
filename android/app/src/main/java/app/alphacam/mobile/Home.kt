@@ -287,6 +287,9 @@ class Home : ScannerActivity() {
         }
     }
 
+    private val sliderGuides by lazy {
+        assets.open("sliders.txt").bufferedReader().use{SliderGuide.read(it.readLines())}
+    }
     private val effectHelp by lazy {assets.open("effects.txt").bufferedReader().use{it.readLines()}}
     private fun studio(first:Int=4){
         val link=Capture.current?.effects?:StudioLink(this,true)
@@ -322,19 +325,33 @@ class Home : ScannerActivity() {
             }
             for(i in indices){
                 val d=StudioLink.dials[i]
-                val label=TextView(this).apply{textSize=16f;setTextColor(Color.WHITE)}
+                val group=LinearLayout(this).apply{
+                    orientation=LinearLayout.VERTICAL
+                    setPadding(px(12),px(6),px(12),px(10))
+                    background=GradientDrawable().apply{cornerRadius=px(12).toFloat();setColor(card)}
+                }
+                items.addView(group,LinearLayout.LayoutParams(-1,-2).apply{topMargin=px(10)})
+                val label=TextView(this).apply{
+                    text=d.label;textSize=16f;setTextColor(Color.WHITE)
+                    setPadding(0,px(4),px(6),px(4))
+                }
+                val guide=sliderGuides[i]
+                val readout=TextView(this).apply{
+                    textSize=15f;setTextColor(teal);gravity=Gravity.END
+                    maxWidth=px(110);setPadding(0,0,px(4),0)
+                }
                 val options=d.options?.split('|')
                 val line=LinearLayout(this)
                 line.gravity=Gravity.CENTER_VERTICAL
                 line.addView(label,LinearLayout.LayoutParams(0,-2,1f))
-                line.addView(action("ⓘ"){
+                if(guide!=null)line.addView(readout,LinearLayout.LayoutParams(-2,-2))
+                line.addView(action("?"){
                     AlertDialog.Builder(this).setTitle(d.label).setMessage(effectHelp[i])
                         .setPositiveButton("OK",null).openDark()
                 }.apply{contentDescription="About "+d.label},LinearLayout.LayoutParams(px(48),px(48)))
-                items.addView(line)
+                group.addView(line,LinearLayout.LayoutParams(-1,-2))
                 val boolean=d.min==0 && d.max==1 && options==null
                 if(options!=null || boolean){
-                    label.text=d.label
                     val choice=action("Choose"){
                         val names=options?:listOf("Off","On")
                         AlertDialog.Builder(this).setTitle(d.label)
@@ -348,37 +365,49 @@ class Home : ScannerActivity() {
                             setOnClickListener{link.update(i,if(isChecked)1 else 0)}
                         }
                         update.add{v->toggle.isChecked=v[i]!=0;toggle.text=if(toggle.isChecked)"On" else "Off"}
-                        items.addView(toggle)
+                        group.addView(toggle)
                     }else{
                         update.add{v->choice.text=options!![v[i]];choice.contentDescription=d.label+", "+choice.text}
-                        items.addView(choice)
+                        group.addView(choice)
                     }
                 }else{
+                    val info=requireNotNull(guide)
+                    group.addView(TextView(this).apply{
+                        text=info.hint;textSize=14f;setTextColor(Color.rgb(194,213,221))
+                    })
                     val slider=SeekBar(this).apply{
-                        max=d.max-d.min;minimumHeight=px(48);contentDescription=d.label
+                        id=View.generateViewId()
+                        min=d.min;max=d.max;minimumHeight=px(48)
+                        contentDescription=d.label
                         keyProgressIncrement=1
+                        progressTintList=android.content.res.ColorStateList.valueOf(teal)
+                        thumbTintList=progressTintList
                     }
+                    label.labelFor=slider.id
                     fun show(n:Int){
-                        val value=when(i){
-                            13,55,57,58->"$n%"
-                            52->"$n Mbps"
-                            21,22->if(n== -80)"Off" else n.toString()
-                            else->n.toString()
-                        }
-                        label.text=getString(R.string.dial_value,d.label,value)
+                        val value=info.format(n)
+                        readout.text=value
                         if(Build.VERSION.SDK_INT>=30)slider.stateDescription=value
-                        else slider.contentDescription=label.text
+                        else slider.contentDescription=getString(R.string.dial_value,d.label,value)
                     }
                     var dragging=false
                     slider.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
                         override fun onStartTrackingTouch(s:SeekBar){dragging=true}
                         override fun onProgressChanged(s:SeekBar,p:Int,user:Boolean){
-                            if(user){show(p+d.min);if(!dragging)link.update(i,p+d.min)}
+                            if(user){show(p);if(!dragging)link.update(i,p)}
                         }
-                        override fun onStopTrackingTouch(s:SeekBar){dragging=false;link.update(i,s.progress+d.min)}
+                        override fun onStopTrackingTouch(s:SeekBar){dragging=false;link.update(i,s.progress)}
                     })
-                    update.add{v->if(!dragging){show(v[i]);slider.progress=v[i]-d.min}}
-                    items.addView(slider)
+                    update.add{v->if(!dragging){show(v[i]);slider.progress=v[i]}}
+                    group.addView(slider,LinearLayout.LayoutParams(-1,-2))
+                    val ends=LinearLayout(this)
+                    for(n in listOf(d.min,d.max)){
+                        ends.addView(TextView(this).apply{
+                            text=info.format(n);textSize=13f;setTextColor(Color.LTGRAY)
+                            gravity=if(n==d.min)Gravity.START else Gravity.END
+                        },LinearLayout.LayoutParams(0,-2,1f))
+                    }
+                    group.addView(ends)
                 }
             }
             link.values?.let{v->update.forEach{it(v)}}
@@ -520,16 +549,19 @@ class Home : ScannerActivity() {
         for(f in intArrayOf(30,60))rates.addView(RadioButton(this).apply{id=f;text=getString(R.string.fps,f);textSize=15f})
         rates.check(Quality.fps(this,isUsb))
         val auto=CheckBox(this).apply{setText(R.string.auto_bitrate);textSize=15f}
-        val value=TextView(this).apply{setTextColor(teal);textSize=17f}
+        val bitrateTitle=TextView(this).apply{text=getString(R.string.bitrate_title);textSize=17f;setTextColor(Color.WHITE)}
+        val guidance=TextView(this).apply{text=getString(R.string.bitrate_help);textSize=14f;setTextColor(Color.LTGRAY)}
+        val value=TextView(this).apply{setTextColor(teal);textSize=16f}
         val slider=SeekBar(this).apply{min=2;max=40;keyProgressIncrement=1;contentDescription="Video bitrate in megabits per second"}
         val hint=TextView(this).apply{setTextColor(Color.LTGRAY);textSize=13f}
-        listOf(sizes,rates,auto,value,slider,hint).forEach{box.addView(it)}
+        listOf(sizes,rates,bitrateTitle,guidance,auto,value,slider,hint).forEach{box.addView(it)}
         fun update(){
             val height=sizes.checkedRadioButtonId
             val suggested=StreamPolicy.target(height,if(isUsb)1 else 0,0,0,0,rates.checkedRadioButtonId)/1000000.0
             slider.isEnabled=!auto.isChecked
             value.text=if(auto.isChecked && !isUsb)"Auto  •  Adjusts to movement" else if(auto.isChecked)getString(R.string.auto_mbps,suggested)
                 else getString(R.string.target_mbps,slider.progress)
+            if(Build.VERSION.SDK_INT>=30)slider.stateDescription=value.text
             val longSide=height*16/9
             val fps=rates.checkedRadioButtonId
             hint.text=getString(R.string.quality_hint,if(vertical)height else longSide,
