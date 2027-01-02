@@ -62,7 +62,7 @@ public class Capture extends Service {
         }
     }
     static volatile boolean boost=true;
-    static volatile int mode; // Zero for video, one for video and mic, two for mic only.
+    static final StreamChoice choice=new StreamChoice();
     static volatile int previewWidth=640,previewHeight=360;
     static final String STOP="app.alphacam.STOP";
     public IBinder onBind(Intent i){return null;}
@@ -71,6 +71,9 @@ public class Capture extends Service {
             end(false,"Stopped");return START_NOT_STICKY;
         }
         if(current!=null)return START_NOT_STICKY;
+        int mode=choice.consume(intent.getLongExtra("startTicket",0),
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED);
+        if(mode<0){stopSelf(start);return START_NOT_STICKY;}
         NotificationManager nm=getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel("live","Active camera",NotificationManager.IMPORTANCE_LOW));
         PendingIntent stop=PendingIntent.getService(this,0,new Intent(this,Capture.class).setAction(STOP),PendingIntent.FLAG_IMMUTABLE);
@@ -84,29 +87,29 @@ public class Capture extends Service {
                 if(mode!=0)types|=ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
                 startForeground(41,n,types);
             }else startForeground(41,n);
-            paused=false;retries=0;current=new Link(peer,front,texture);
+            paused=false;retries=0;current=new Link(peer,front,texture,mode);
             if(!current.usb)keepWifiResponsive();
             current.begin();
         }catch(Exception e){end(false,"Open AlphaCam and allow the camera");}
         return START_NOT_STICKY;
     }
     void end(boolean pause,String state){
-        Link old=current;current=null;paused=pause;status=state;
+        Link old=current;current=null;choice.select(0);paused=pause;status=state;
         if(old!=null)old.close();
         releaseWifi();stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();
     }
     public void onDestroy(){
-        Link old=current;current=null;if(old!=null){old.close();status="Stopped";}
+        Link old=current;current=null;if(old!=null){choice.select(0);old.close();status="Stopped";}
         releaseWifi();super.onDestroy();
     }
     final class Link {
         final Pairing pair;
-        final int media=mode;
+        final int media;
         volatile Voice voice;
         volatile long lastVideo,lastAudio;
         volatile boolean sentVideo;
         final boolean retry=retries>0;
-        final ArrayBlockingQueue<byte[]> audio=new ArrayBlockingQueue<>(5);
+        final ArrayBlockingQueue<byte[]> audio;
         CaptureRequest.Builder focusBuilder;
         volatile boolean highSpeed;
         volatile boolean af,hasLight,lit;
@@ -319,7 +322,9 @@ public class Capture extends Service {
         volatile long lastWrite;
         String camera;
         CameraCharacteristics props;
-        Link(Pairing p,boolean f,SurfaceTexture t){
+        Link(Pairing p,boolean f,SurfaceTexture t,int selected){
+            media=selected;
+            audio=media==0?null:new ArrayBlockingQueue<>(5);
             pair=p;usb="127.0.0.1".equals(p.ip);selfie=f;screen=t;
             h=Quality.height(Capture.this,usb);w=h*16/9;
             requested=Quality.rate(Capture.this,usb,h);
@@ -351,6 +356,7 @@ public class Capture extends Service {
                     if(media!=0){
                         try{
                             voice=new Voice(getSystemService(AudioManager.class),data->{
+                                if(closed)return;
                                 if(!audio.offer(data)){voice.recycle(audio.poll());if(!audio.offer(data))voice.recycle(data);}
                             },this::fail);
                             if(closed)return;
@@ -389,7 +395,7 @@ public class Capture extends Service {
                         if(media!=0){
                             byte[] sound=media==2?audio.poll(200,TimeUnit.MILLISECONDS):audio.poll();
                             if(sound!=null){
-                                try{out.writeByte(1);out.write(sound);out.flush();}
+                                try{if(closed)return;out.writeByte(1);out.write(sound);out.flush();}
                                 finally{voice.recycle(sound);}
                                 lastAudio=lastWrite=SystemClock.elapsedRealtime();
                                 if(media==2)status="Mic live   •   48 kHz   •   Opus 320 kbps";
@@ -441,11 +447,11 @@ public class Capture extends Service {
                     status="WiFi stalled. Reconnecting to paired PC…";
                     main.postDelayed(()->{
                         if(current!=this)return; // Stop, Pause and surface loss cancel the retry.
-                        if(!visible || texture!=screen || peer!=pair || mode!=0){
+                        if(!visible || texture!=screen || peer!=pair || choice.getMode()!=0){
                             end(false,"Stopped");return;
                         }
                         try{
-                            current=new Link(pair,selfie,screen);
+                            current=new Link(pair,selfie,screen,0);
                             current.begin();
                         }catch(RuntimeException e){end(false,"Tap Start to reconnect");}
                     },1000);
@@ -457,8 +463,8 @@ public class Capture extends Service {
         void close(){
             if(closed)return;
             closed=true;ready=false;
-            Voice mic=voice;if(mic!=null)mic.shutdown();audio.clear();
             new Thread(()->{try{if(inbound!=null)inbound.close();if(discovery!=null)discovery.close();if(socket!=null)socket.close();}catch(Exception ignored){}},"AlphaCam disconnect").start();
+            Voice mic=voice;if(mic!=null)mic.shutdown();if(audio!=null)audio.clear();
             handler.post(()->{
                 releaseEncoder();
                 if(cam!=null)cam.close();

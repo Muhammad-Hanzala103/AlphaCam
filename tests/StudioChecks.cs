@@ -3,6 +3,33 @@ using System.Diagnostics;
 static class StudioChecks {
     public static void Run(Action<bool,string> check){
         var bus=new StudioBus();
+        check(bus.Value.Values[35]==1,"recording defaults to video only");
+        using(var host=new SettingsPages()){
+            int builds=0,updates=0;
+            var tabs=Enumerable.Range(0,9).Select(_=>new SettingsPage()).ToArray();
+            foreach(var page in tabs){
+                host.Controls.Add(page);
+                page.Build=()=>{
+                    builds++;
+                    page.Controls.Add(new SliderRow(2,0,_=>{},()=>{}));
+                };
+                page.Sync+=()=>updates++;
+            }
+            host.CreateControl();
+            foreach(var control in tabs.SelectMany(page=>page.Warmup()))_ = control.Handle;
+            check(tabs.All(page=>!page.Visible && page.Controls[0].IsHandleCreated) && updates==0,
+                "Preparing native sliders keeps hidden pages out of view");
+            var handles=tabs.Select(page=>page.Controls[0].Handle).ToArray();
+            for(int i=0;i<270;i++){
+                var page=tabs[i%tabs.Length];
+                host.SelectPage(page);
+                host.SelectPage(page);
+                if(host.ActivePage!=page || !page.Visible || tabs.Count(t=>t.Visible)!=1 ||
+                    page.Controls[0].Handle!=handles[i%tabs.Length])
+                    throw new Exception("Settings transition left incorrect pages visible");
+            }
+            check(builds==9 && updates==270,"270 settings switches reuse pages and sync only the selected page");
+        }
         check(Effects.Help.Length==Effects.Dials.Length && Effects.Help.All(x=>x.Length>20),"one explanation for each dial");
         SliderChecks.Run(check);
         for(int mode=0;mode<Effects.Scenes.Length;mode++){

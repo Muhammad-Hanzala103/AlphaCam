@@ -4,7 +4,7 @@ Use an Android phone as a webcam or microphone on a Windows PC. Connect over you
 
 **[Android 9 and newer](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/latest/download/AlphaCam.apk)** · **[Android 8](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/latest/download/AlphaCamAndroid8.apk)** · **[Download for Windows](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/latest/download/AlphaCamWindows.zip)** · [Release notes and checksums](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/latest)
 
-**[v0.11.1](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/tag/v0.11.1)** · **Android 8+** · **Windows x64** · **Kotlin and Rust** · **[MIT](LICENSE)**
+**[v0.11.2](https://github.com/Muhammad-Hanzala103/AlphaCam/releases/tag/v0.11.2)** · **Android 8+** · **Windows x64** · **Kotlin and Rust** · **[MIT](LICENSE)**
 
 [Setup](#install-and-pair) · [Studio](#live-studio) · [Recording](#record-locally) · [Camera](#camera-controls) · [Microphone](#microphone) · [Troubleshooting](#connection-help) · [Architecture](#architecture) · [Tests](#verification-and-limits) · [Contributing](#contributing)
 
@@ -28,7 +28,7 @@ No development SDK is required to use WiFi. Available frame rates, lens controls
 
 1. Download the Windows ZIP from Releases. Extract the entire AlphaCam folder to a permanent location. Close camera clients and run **Install.cmd** once. It registers AlphaCam and AlphaCam Mic for your Windows user, adds AlphaCam to the Start menu and starts the receiver. Enable **Settings → General → Open in the tray when I sign in** and save for automatic startup. Keep the folder together. The Windows binaries are unsigned.
 2. Open the APK on Android and approve installation for the download source if prompted. Restore that source's previous installation permission afterwards. The APK uses a dedicated release signing key. An older debug build with the same package name cannot be updated in place. Removing a debug build clears its pairing and preferences.
-3. Open **Settings** on Windows. Under **Connection**, select your Ethernet or WiFi adapter. Close Settings and click **Start receiver**. Choose WiFi in phone Settings and tap **Scan PC QR**. Treat the QR as private. Tap **Start**. You can also use Manual pairing and compare the confirmation codes.
+3. Open **Settings** on Windows. Under **Connection**, select your Ethernet or WiFi adapter. Close Settings and click **Start receiver**. Choose WiFi in phone Settings and tap **Scan PC QR**. Treat the QR as private. Tap **Start video**. You can also use Manual pairing and compare the confirmation codes.
 4. In OBS or VCam select **AlphaCam** as the input. When using VCam effects select **VCam Camera** in the destination app. Match the camera resolution, frame rate and orientation to the phone. Select NV12 when offered.
 5. Next time, open the receiver and tap Start on your phone. Settings on Windows can start the receiver at sign in. Only the phone can start streaming.
 
@@ -36,7 +36,7 @@ No development SDK is required to use WiFi. Available frame rates, lens controls
 
 ![Video filters showing names, descriptions, current values and ranges](docs/VideoControls.png)
 
-Install Windows 0.11.1 first, then Android 0.11.1. Paired devices keep their credentials. On Android 17 or later allow local network access for WiFi. USB remains available without this permission.
+Install Windows 0.11.2 first, then Android 0.11.2. Paired devices keep their credentials. On Android 17 or later allow local network access for WiFi. USB remains available without this permission.
 
 On your phone, tap **Camera** on the home screen. You can edit controls before you connect. The phone shows the last known values and sends only your pending edits when you reconnect. Windows supplies the other values. The live session synchronizes changes from either screen. To keep a recording private, file choices and recording permission stay on Windows. The studio resets when the Windows app exits.
 
@@ -99,7 +99,7 @@ Use bright light for 60 FPS. Some devices expose fixed high speed modes only. Th
 
 ## Microphone
 
-Stop the stream. On the phone open **Settings**, choose video only, video and microphone, or microphone only, then save. Every fresh launch starts with **Video only**. A microphone choice applies to the current session, including pause and resume. Tap **Start mic** or **Start with mic** to begin. Grant microphone permission only if you want to transmit sound. Voice boost applies up to 24 dB of gain on the phone before encoding. Turn it off for original levels. Microphone only mode shows the peak level on both screens. Audio uses mono Opus at 48 kHz with an 800 byte packet budget every 20 ms. The app requests unprocessed stereo where available and mixes to mono. Android chooses the actual hardware route.
+Stop the stream. On the phone open **Settings**, choose video only, video and microphone, or microphone only, then save. Every fresh launch starts with **Video only**. Microphone sharing lasts for one stream. Pause, Stop, a disconnect or a lens switch clears the choice. Resume uses video only unless you choose a microphone mode again. The default recording mode is also video only. Tap **Start mic** or **Start with mic** to begin. Grant microphone permission only if you want to transmit sound. Voice boost applies up to 24 dB of gain on the phone before encoding. Turn it off for original levels. Microphone only mode shows the peak level on both screens. Audio uses mono Opus at 48 kHz with an 800 byte packet budget every 20 ms. The app requests unprocessed stereo where available and mixes to mono. Android chooses the actual hardware route.
 
 Select **AlphaCam Mic** in a compatible DirectShow app. For a system microphone, install [VB Audio Cable](https://vb-audio.com/Cable/) separately and follow its installation instructions. In AlphaCam on Windows, open Settings, Microphone and enable **Use CABLE Output for calling apps** and save. In the call select **CABLE Output** as the microphone. Keep your headphones as the speaker device. If Windows hides the cable, open Sound Control Panel and show disabled devices. Enable **CABLE Input** in Playback and **CABLE Output** in Recording, or use **Enable call devices** in AlphaCam. This button tries to restore disabled VB Audio endpoints and keep your previous defaults. The virtual playback end must remain enabled for the bridge. Never use it as the speaker in a call. For DirectShow only, leave cable routing off. The receiver does not play a copy of your voice through speakers. Optional PC processing reduces rumble and noise during pauses. PC mute silences output. Stop on the phone to end capture.
 
@@ -151,7 +151,7 @@ Windows stores local preferences in `%LOCALAPPDATA%\AlphaCam\preferences.sqlite3
 
 ## Verification and limits
 
-The Android unit tests check pending edits, conflict recovery, repeated resets and full frame behavior. Both clients share 62 control positions. The Windows checks use generated audio and video to exercise pairing, bitrate, orientation, flash state, disconnect, audio silence on mute, and simultaneous microphone and camera packets. A Windows 11 test run measured 1080p NV12 rotation between 2.36 and 2.62 ms per frame. This is the rotation step only. Prior high CPU load caused dropped frames. The receiver reduces preview work if decoding falls behind and skips it when minimized. This cannot guarantee continuous 60 FPS.
+The Android unit tests check single use microphone consent, pending edits, conflict recovery, repeated resets and full frame behavior. The Windows tests exercise 270 settings switches with native slider handles, reject audio in video only mode and verify control negotiation in both directions. Both clients share 62 control positions. The Windows checks use generated audio and video to exercise pairing, bitrate, orientation, flash state, disconnect, audio silence on mute, and simultaneous microphone and camera packets. A Windows 11 test run measured 1080p NV12 rotation between 2.36 and 2.62 ms per frame. This is the rotation step only. Prior high CPU load caused dropped frames. The receiver reduces preview work if decoding falls behind and skips it when minimized. This cannot guarantee continuous 60 FPS.
 
 The interface uses English labels, named controls, a dark theme and keyboard navigation in the Windows settings. Android buttons expose action names and the main controls have a minimum height of 48 dp. Screen reader and high DPI coverage is incomplete. Device modes, display scale and call application compatibility need real hardware tests.
 
@@ -161,6 +161,7 @@ See [BUILD.md](BUILD.md) for SDKs, dependencies, compilation, packaging and gene
 
 ## Versions and next steps
 
+* **0.11.2** buffers Windows settings pages and refreshes only the selected controls. Android requires a new microphone choice for each stream. Both apps default to video only recording.
 * **0.11.1** keeps names and values visible for all 37 effect sliders, adds range labels and explanations on both platforms, and keeps video backgrounds reading frames when the settings window is busy.
 * **0.11.0** adds a phone camera panel before connection, desktop sliders, separate autofocus and zoom, a Start menu shortcut and standby while waiting. Video runs at the selected stream settings when connected, even with the preview hidden.
 * **0.10.0** adds Smart camera, adaptive light, shared WiFi controls, tap focus on the PC, guided portrait edges, reaction stickers and a video only launch default. Windows includes an aperture icon and tray controls.

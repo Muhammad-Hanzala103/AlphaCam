@@ -446,7 +446,7 @@ sealed partial class Studio:Form {
         }
         if(showingQR){SetImage(null);showingQR=false;forget.Enabled=true;help.Text="Paired. Use the same link on both devices.\n\nSelect AlphaCam in VCam. For effects, select VCam Camera in OBS.";}
         var caption=!live?link+"    /    Receiver ready":link+(rx.Media==2?"    /    Mic only":"    /    H.264")+(rx.Media!=0?"    /    Opus 48 kHz mono    /    "+(mute?"Muted on PC":rx.Sound?.Route):"    /    Video only");
-        if(studio.Note.Length>0)caption=studio.Note;
+        if(studio.Note.Length>0)caption=(live?(rx.Media==0?"Video only":mute?"Mic muted on PC":"Mic active")+"   /   ":"")+studio.Note;
         if(studio.Status==2)caption="●  REC     "+caption;
         if(status.Text!=caption)status.Text=caption;
         var trayMessage=live?"AlphaCam   •   Live on "+link:"AlphaCam   •   Waiting for phone";

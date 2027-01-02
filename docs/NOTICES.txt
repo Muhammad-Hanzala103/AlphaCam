@@ -1,4 +1,4 @@
-AlphaCam 0.11.1
+AlphaCam 0.11.2
 
 ONNX Runtime from Microsoft is licensed under the MIT License. See OnnxLicense.txt and OnnxNotices.txt.
 The MediaPipe Selfie Segmentation model from Google, converted by ONNX Community, is provided under Apache License 2.0. See Apache.txt.

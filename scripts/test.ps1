@@ -20,6 +20,8 @@ dotnet tests/bin/Release/net11.0-windows/Checks.dll core
 if($LASTEXITCODE){throw 'Rust core checks failed'}
 dotnet tests/bin/Release/net11.0-windows/Checks.dll sound
 if($LASTEXITCODE){throw 'Audio test failed'}
+dotnet tests/bin/Release/net11.0-windows/Checks.dll sound studio
+if($LASTEXITCODE){throw 'Studio synchronization test failed'}
 ffmpeg -loglevel error -y -f lavfi -i "testsrc2=size=1280x720:rate=30" -frames:v 1 -c:v libx264 -threads 2 -preset ultrafast -tune zerolatency -x264-params 'aud=1' -f h264 .work/other.h264
 if($LASTEXITCODE){throw 'Could not create switching fixture'}
 foreach($w in @(1280,1920)){

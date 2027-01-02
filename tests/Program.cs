@@ -75,8 +75,13 @@ if(soundTest){
     byte[] size=new byte[8];Put(size,0,1920);Put(size,4,1080);
     audio.Write(size);audio.WriteByte(2);
     if(args.Contains("studio")){
+        byte[] greeting=new byte[24+4*50];
+        audio.ReadExactly(greeting);
+        Check(Wire.Int(greeting,12)==8 && Wire.Int(greeting,16)==50,"studio starts with compatible control count");
+        audio.WriteByte(4);
         byte[] snapshot=new byte[24+4*Effects.Dials.Length];
         audio.ReadExactly(snapshot);
+        Check(Wire.Int(snapshot,16)==Effects.Dials.Length,"phone negotiates full control set");
         Check(Wire.Int(snapshot,20)==6 && Wire.Int(snapshot,8)==0,"phone controls start with recording locked");
         audio.WriteByte(2);Put(size,0,20);Put(size,4,5);audio.Write(size);
         audio.ReadExactly(snapshot);
@@ -189,6 +194,14 @@ if(args.Length==2 && width==1920){
 if(combined){
     Check(earlyAudio!=0 && earlyVideo!=0 && rx.LastSound>earlyAudio && rx.LastFrame>earlyVideo && rx.Sound!=null,
         "Simultaneous 1080p60 and Opus packets");
+}else{
+    Check(rx.Media==0 && rx.Sound==null && rx.LastSound==0 && rx.LastFrame!=0,
+        "Video only delivers frames with no microphone or audio timestamps");
+    if(modern){
+        client.WriteByte(1);
+        Check(SpinWait.SpinUntil(()=>!rx.Connected,2500) && rx.Sound==null && rx.LastSound==0,
+            "Video only receiver rejects unexpected audio before reading its payload");
+    }
 }
 if(take){
     Check(SpinWait.SpinUntil(()=>folder.GetFiles("*.mkv").Any(f=>f.Length>1024) &&

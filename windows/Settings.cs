@@ -38,20 +38,25 @@ sealed partial class Studio {
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute,158));layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));root.Controls.Add(layout);
         var nav=Stack(44,41,41,41,41,41,41,41,41,41,0);nav.Padding=new Padding(0,0,14,0);
         nav.Controls.Add(TextLine("Settings",18,Ink,true));
-        var host=new Panel{Dock=DockStyle.Fill,BackColor=Card,Margin=Padding.Empty};
+        var host=new SettingsPages{Dock=DockStyle.Fill,BackColor=Card,Margin=Padding.Empty};
         layout.Controls.Add(nav,0,0);layout.Controls.Add(host,1,0);
-        var pages=new List<(Button Link,FlowLayoutPanel Page)>();
-        void SelectPage(int selected){
-            for(int i=0;i<pages.Count;i++){
-                var (button,page)=pages[i];page.Visible=i==selected;
-                button.BackColor=i==selected?Teal:Bg;button.ForeColor=i==selected?Bg:Quiet;
-                button.AccessibleDescription=i==selected?"Selected section":"Show section";
-            }
+        var pages=new List<(Button Link,SettingsPage Page)>();
+        int active=-1;
+        void Highlight(Button button,bool selected){
+            button.BackColor=selected?Teal:Bg;button.ForeColor=selected?Bg:Quiet;
+            button.AccessibleDescription=selected?"Selected section":"Show section";
         }
-        FlowLayoutPanel Section(string title){
+        void SelectPage(int selected){
+            if(selected==active)return;
+            host.SelectPage(pages[selected].Page);
+            if(active>=0)Highlight(pages[active].Link,false);
+            Highlight(pages[selected].Link,true);
+            active=selected;
+        }
+        SettingsPage Section(string title){
             var link=ActionButton(title);int index=pages.Count;
-            var page=new FlowLayoutPanel{Dock=DockStyle.Fill,AutoScroll=true,WrapContents=false,FlowDirection=FlowDirection.TopDown,
-                BackColor=Card,Padding=new Padding(17,10,8,14),Visible=false,AccessibleName=title};
+            Highlight(link,false);
+            var page=new SettingsPage{BackColor=Card,Padding=new Padding(17,10,8,14),AccessibleName=title};
             link.Click+=(_,_)=>SelectPage(index);
             nav.Controls.Add(link,0,index+1);host.Controls.Add(page);pages.Add((link,page));return page;
         }
@@ -77,8 +82,7 @@ sealed partial class Studio {
         Place(conn,routes,34);Place(conn,phoneAddress,34);Place(conn,refresh,40);
         Note(conn,"Changes to the connection apply immediately. Return to the preview to start the receiver.");
         Place(conn,help,100);Place(conn,pin,40);Place(conn,forget,40);
-        var refreshers=new List<Action>();
-        void AddDials(FlowLayoutPanel page,int[] ids){
+        void AddDials(SettingsPage page,int[] ids){
             foreach(int index in ids){
                 var dial=Effects.Dials[index];
                 if(dial.Options==null && dial.Max-dial.Min>1){
@@ -90,7 +94,7 @@ sealed partial class Studio {
                     }
                     slider.HandleCreated+=(_,_)=>Fit();
                     page.ClientSizeChanged+=(_,_)=>Fit();
-                    refreshers.Add(()=>{if(page.Visible)slider.Sync(studio.Value.Values[index]);});
+                    page.Sync+=()=>slider.Sync(studio.Value.Values[index]);
                     page.Controls.Add(slider);
                     Fit();
                     continue;
@@ -112,14 +116,17 @@ sealed partial class Studio {
                         toggle.Checked=studio.Value.Values[index]!=0;
                         toggle.Text=toggle.Checked?"On":"Off";
                     }
-                    Sync();refreshers.Add(()=>{if(page.Visible)Sync();});
+                    Sync();page.Sync+=Sync;
                     line.Controls.Add(toggle,1,0);
                 }else if(dial.Options!=null){
                     var input=Selector();input.AccessibleName=dial.Name;input.BackColor=Bg;
                     input.Items.AddRange((dial.Options??"Off|On").Split('|'));
                     input.SelectedIndex=studio.Value.Values[index];
                     input.SelectionChangeCommitted+=(_,_)=>studio.Set(index,input.SelectedIndex);
-                    refreshers.Add(()=>{if(page.Visible && !input.DroppedDown)input.SelectedIndex=studio.Value.Values[index];});
+                    page.Sync+=()=>{
+                        int value=studio.Value.Values[index];
+                        if(!input.DroppedDown && input.SelectedIndex!=value)input.SelectedIndex=value;
+                    };
                     line.Controls.Add(input,1,0);
                 }
                 page.Controls.Add(line);
@@ -143,20 +150,25 @@ sealed partial class Studio {
         Note(video,"Flash needs a supported lens. Click the live preview to focus. High speed capture may switch to 30 FPS.");
         var audio=Section("Microphone");
         Note(audio,"Phone microphone",true);
-        Note(audio,"Choose Microphone only or Video and microphone in phone Settings. Tap Start mic or Start with mic.");
+        Note(audio,"Video only sends no sound. To share sound, select a mic mode on the phone for this stream. PC mute silences the output. Stop on the phone to end capture.");
         var meter=Note(audio,"Waiting for phone audio");
         meter.ForeColor=Teal;
         var quiet=Toggle(audio,"Mute the phone microphone on Windows",mute);
         var suppress=Toggle(audio,"Reduce rumble and noise during pauses",reduce);
         var route=Toggle(audio,"Use CABLE Output for calling apps",bridge);
         var cableHelp=Note(audio,"");
-        void RefreshCable(){
-            bool ready=PhoneAudio.Cable()>=0 && PhoneAudio.CallMicPresent();
+        int cableRevision=0;
+        async Task RefreshCable(){
+            int revision=++cableRevision;
+            if(route.Checked)cableHelp.Text="Checking call devices…";
+            bool ready=route.Checked && await Task.Run(()=>PhoneAudio.Cable()>=0 && PhoneAudio.CallMicPresent());
+            if(form.IsDisposed || revision!=cableRevision)return;
             cableHelp.Text=!route.Checked?"DirectShow only. Select AlphaCam Mic in a compatible app. No playback device is used.":ready?
                 "Ready. Choose CABLE Output as the microphone. Keep headphones or speakers selected for playback.":
                 "Enable the two installed VB Audio devices below. This keeps your normal speakers and microphone selected.";
         }
-        RefreshCable();route.CheckedChanged+=(_,_)=>RefreshCable();
+        audio.Build=()=>{_ = RefreshCable();};
+        route.CheckedChanged+=async(_,_)=>await RefreshCable();
         var check=ActionButton("Enable call devices");var sound=ActionButton("Windows Sound");
         var row=new FlowLayoutPanel{Width=width,Height=Scale(52),WrapContents=false};
         audio.Controls.Add(row);
@@ -168,7 +180,7 @@ sealed partial class Studio {
             try{
                 await CallDevices.Repair();
                 route.Checked=PhoneAudio.Cable()>=0 && PhoneAudio.CallMicPresent();
-                RefreshCable();
+                await RefreshCable();
                 if(!route.Checked)cableHelp.Text="Cable unavailable. In Windows Sound enable CABLE Input and CABLE Output, or install VB Audio Cable separately.";
                 else cableHelp.Text="Both devices are enabled. Save settings, then select CABLE Output as the microphone in your call.";
             }catch(Exception){cableHelp.Text="Check your speakers and mic defaults, then enable both cable devices in Windows Sound.";}
@@ -178,17 +190,15 @@ sealed partial class Studio {
             Path.Combine(Environment.SystemDirectory,"control.exe"),"mmsys.cpl"){UseShellExecute=true});
         Note(audio,"CABLE Input is the virtual playback end used for calls. AlphaCam never plays your voice on your speakers.");
         using var refreshSound=new System.Windows.Forms.Timer{Interval=300};
-        refreshSound.Tick+=(_,_)=>{
-            if(!audio.Visible)return;
-            string message=rx?.Sound is PhoneAudio mic && Environment.TickCount64-Interlocked.Read(ref rx.LastSound)<750?
+        audio.Sync+=()=>{
+            string message=rx?.Connected==true && rx.Media==0?"Video only   •   No microphone audio":
+                rx?.Sound is PhoneAudio mic && Environment.TickCount64-Interlocked.Read(ref rx.LastSound)<750?
                 (mute?"Muted on PC":$"{mic.Route}   •   {mic.LevelText}"):"Waiting for phone audio";
             if(meter.Text!=message)meter.Text=message;
         };
         refreshSound.Start();
         var studioPages=new[]{Section("Background"),Section("Video filters"),Section("Voice filters"),Section("Recording"),Section("Modes")};
-        var built=new HashSet<int>();
         void BuildPanel(int tab){
-            if(!built.Add(tab))return;
             var page=studioPages[tab];
             Note(page,new[]{"Background studio","Video filters","Voice filters","Recording","Modes"}[tab],true);
             Note(page,new[]{
@@ -215,12 +225,12 @@ sealed partial class Studio {
                 presets.SelectionChangeCommitted+=(_,_)=>{if(presets.SelectedIndex is >=0 and <4)studio.Set(-1,presets.SelectedIndex);};
                 page.Controls.Add(presets);
                 Effects? changed=null;
-                refreshers.Add(()=>{
-                    if(!page.Visible || presets.DroppedDown || changed==studio.Value)return;
+                page.Sync+=()=>{
+                    if(presets.DroppedDown || changed==studio.Value)return;
                     changed=studio.Value;
                     int n=Array.FindIndex(Effects.Presets,v=>changed.Values.AsSpan(20,15).SequenceEqual(v));
                     presets.SelectedIndex=n<0?4:n;
-                });
+                };
             }
             if(tab==3){
                 const string waiting="Start a stream to record or allow recording controls on your phone.";
@@ -231,13 +241,12 @@ sealed partial class Studio {
                 allow.CheckedChanged+=(_,_)=>{if(!syncingAllow){studio.Remote=allow.Checked;studio.Notify();}};
                 Tool("Start recording",()=>{if(rx!=null)studio.Record(true,rx);else studio.RecordNote="Start the receiver first.";});
                 Tool("Stop recording",()=>studio.Stop());
-                refreshers.Add(()=>{
-                    if(!page.Visible)return;
+                page.Sync+=()=>{
                     bool live=rx?.IsLive==true;
                     allow.Visible=live;
                     if(allow.Checked!=studio.Remote){syncingAllow=true;allow.Checked=studio.Remote;syncingAllow=false;}
                     status.Text=studio.RecordNote.Length==0?(live?"Ready":waiting):studio.RecordNote;
-                });
+                };
             }
             int[] ids=tab switch{
                 0=>[0,1,54,55,2,3,4,5,6,7,44,46,17],
@@ -267,9 +276,20 @@ sealed partial class Studio {
         }
         for(int i=0;i<studioPages.Length;i++){
             int tab=i;
-            studioPages[i].VisibleChanged+=(_,_)=>{if(studioPages[tab].Visible)BuildPanel(tab);};
+            studioPages[i].Build=()=>BuildPanel(tab);
         }
-        refreshSound.Tick+=(_,_)=>{foreach(var refreshControl in refreshers)refreshControl();};
+        // Limit work per tick. No models or media are opened.
+        using var prepare=new System.Windows.Forms.Timer{Interval=15};
+        using var pending=studioPages.SelectMany(page=>page.Warmup()).GetEnumerator();
+        prepare.Tick+=(_,_)=>{
+            var budget=System.Diagnostics.Stopwatch.StartNew();
+            do{
+                if(!pending.MoveNext()){prepare.Stop();break;}
+                _=pending.Current.Handle;
+            }while(budget.ElapsedMilliseconds<6);
+        };
+        form.Shown+=(_,_)=>prepare.Start();
+        refreshSound.Tick+=(_,_)=>host.ActivePage?.RefreshValues();
         var general=Section("General");
         Note(general,"Startup and preview",true);
         using var key=Registry.CurrentUser.OpenSubKey(RunKey);
@@ -291,7 +311,7 @@ sealed partial class Studio {
         DialogResult result;
         inSettings=true;
         try{result=form.ShowDialog(this);}
-        finally{inSettings=false;refreshSound.Stop();foreach(var c in shared)c.Parent?.Controls.Remove(c);}
+        finally{inSettings=false;prepare.Stop();refreshSound.Stop();foreach(var c in shared)c.Parent?.Controls.Remove(c);}
         if(result!=DialogResult.OK)return;
         try{
             int fps=new[]{0,15,30,60}[frames.SelectedIndex];

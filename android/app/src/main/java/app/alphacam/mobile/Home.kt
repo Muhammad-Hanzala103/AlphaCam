@@ -52,7 +52,16 @@ class Home : ScannerActivity() {
     private var lan = false
     private var phoneIp = ""
     private var nextLookup = 0L
-    private val restart = Runnable { if(onScreen && Capture.current == null && scanner == null) request(1) }
+    private var ticket=0L
+    private var displayedMode=0
+    private val restart = Runnable {
+        if(onScreen && Capture.current==null && scanner==null && Capture.choice.mode==0) startStream()
+    }
+    private fun startStream(){
+        ui.removeCallbacks(restart)
+        ticket=Capture.choice.arm()
+        request(1)
+    }
     private val heading by lazy { Typeface.createFromAsset(assets,"fonts/Heading.ttf") }
     private val body by lazy { Typeface.createFromAsset(assets,"fonts/Body.ttf") }
     private val strong by lazy { Typeface.createFromAsset(assets,"fonts/Strong.ttf") }
@@ -97,10 +106,10 @@ class Home : ScannerActivity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(dark))
-        if(Capture.current==null && !Capture.paused){
+        if(Capture.current==null){
             val prefs=getSharedPreferences("video",0)
-            // Microphone consent is local to this session, including pause and resume.
-            if(savedInstanceState==null)Capture.mode=0
+            // Only an explicit choice on the phone can authorize the next stream.
+            if(savedInstanceState==null)Capture.choice.select(0)
             if(prefs.contains("sendMode"))prefs.edit().remove("sendMode").apply()
             Capture.boost=prefs.getBoolean("voiceBoost",true)
         }
@@ -175,7 +184,10 @@ class Home : ScannerActivity() {
         usb=action("USB"){choose(false)}
         wifi=action("WiFi"){choose(true)}
         address=TextView(this).apply{setTextColor(Color.LTGRAY);textSize=14f}
-        start=action("Start",true){if(Capture.current!=null)halt(true) else request(1)}
+        start=action("Start video",true){
+            if(Capture.current!=null)halt(true)
+            else if(displayedMode==Capture.choice.mode)startStream()
+        }
         row(start,action("Stop"){halt(false)})
         lens=action("Use front"){
             val live=Capture.current!=null
@@ -258,7 +270,7 @@ class Home : ScannerActivity() {
         override fun run(){
             val link=Capture.current
             val v=link?.effects?.values
-            if(!onScreen || link==null || v==null || !link.effects.extended || Capture.mode==2 ||
+            if(!onScreen || link==null || v==null || !link.effects.extended || Capture.choice.mode==2 ||
                 (v[51]!=2 && v[55]==0 && v[56]==0 && v[57]==0 && v[58]==0 && v[59]==0 && v[61]==0)){
                 link?.effects?.detectorWarning=false
                 tracker?.close();tracker=null
@@ -278,7 +290,7 @@ class Home : ScannerActivity() {
             val values=link?.values
             if(values!=null && values[1]==1 && (values[0] in 1..5 || values[2]>0)){
                 if(portraitWorker==null)portraitWorker=Portrait()
-                portraitWorker?.sample(video,link,scanner==null && Capture.mode!=2)
+                portraitWorker?.sample(video,link,scanner==null && Capture.choice.mode!=2)
                 ui.postDelayed(this,if(values[54]==2)42 else 70)
             }else{
                 portraitWorker?.close()
@@ -495,7 +507,7 @@ class Home : ScannerActivity() {
         duo(mode,rate)
         duo(lens,flash)
         duo(landscape,portrait)
-        if(active!=null && Capture.mode!=2){
+        if(active!=null && Capture.choice.mode!=2){
             attach(action("Refocus centre"){Capture.current?.focus(.5f,.5f)})
             textLine(if(active.highSpeed)"Tap focus needs 30 FPS on this lens." else "Tap the live picture to refocus.")
         }
@@ -508,10 +520,10 @@ class Home : ScannerActivity() {
         listOf("Video only","Video and microphone","Microphone only").forEachIndexed{i,s->
             send.addView(RadioButton(this).apply{id=300+i;text=s;minHeight=px(48);isEnabled=active==null})
         }
-        send.check(300+Capture.mode)
+        send.check(300+Capture.choice.mode)
         box.addView(send)
         textLine(if(active!=null)"Stop streaming to change the microphone. "+(active.voice?.source?:"")
-            else "New sessions start with video only. To share sound this session, save a mic mode and tap Start mic or Start with mic.")
+            else "Video only sends no sound. To share sound once, save a mic mode and tap Start mic or Start with mic. Pause, Stop, switching lenses or disconnecting turns the mic off.")
         val boost=CheckBox(this).apply{setText(R.string.voice_boost);isChecked=Capture.boost;minHeight=px(48)}
         box.addView(boost)
         textLine("48 kHz mono   /   Opus 320 kbps\nRequests a 24 bit stereo input. Uses the format available on this phone. Noise reduction is on Windows.")
@@ -525,7 +537,11 @@ class Home : ScannerActivity() {
         attach(forget)
         sheet=AlertDialog.Builder(this).setTitle("Settings").setView(ScrollView(this).apply{addView(box)})
             .setNegativeButton("Cancel",null).setPositiveButton("Save"){_,_->
-                if(active==null && Capture.current==null)Capture.mode=send.checkedRadioButtonId-300
+                if(active==null && Capture.current==null){
+                    ui.removeCallbacks(restart)
+                    Capture.choice.select(send.checkedRadioButtonId-300)
+                    showStartLabel(false,Capture.paused)
+                }
                 Capture.boost=boost.isChecked
                 prefs.edit().putBoolean("voiceBoost",Capture.boost).putBoolean("preferWifi",prefer.isChecked).putBoolean("dimStart",dimStart.isChecked).apply()
                 if(Capture.current!=null)brightness(dimStart.isChecked)
@@ -606,7 +622,9 @@ class Home : ScannerActivity() {
     }
     private fun halt(pause:Boolean){
         ui.removeCallbacks(restart);releaseScanner()
+        Capture.choice.select(0)
         Capture.current?.finishFromScreen(pause)?:run{ Capture.paused=pause;Capture.status=if(pause)"Paused" else "Stopped" }
+        showStartLabel(false,pause)
         brightness(false)
     }
     private val refresh=object:Runnable{
@@ -638,14 +656,14 @@ class Home : ScannerActivity() {
             val voice=Capture.current?.voice
             val db=voice?.meter?.peakDb?:-96
             val level=if(db<=-96)"Silent" else "$db dBFS"
-            audioPanel.visibility=if(Capture.mode==2 && !scanning)View.VISIBLE else View.GONE
+            audioPanel.visibility=if(Capture.choice.mode==2 && !scanning)View.VISIBLE else View.GONE
             if(audioPanel.visibility==View.VISIBLE){
                 meter.progress=(db+72).coerceIn(0,72)
                 val gain=if(Capture.boost)"Voice boost on" else "Voice boost off"
                 meterText.showText(if(voice==null)"Mic off   •   $gain\nFor calls, select CABLE Output in Windows"
                     else "$level   •   $gain\n${voice.source}\nFor calls, select CABLE Output in Windows")
             }
-            info.showText(Capture.status+(if(Capture.current?.effects?.detectorWarning==true)"   •   Tracking unavailable" else "")+if(voice!=null && Capture.mode==1)"   •   $level" else "")
+            info.showText(Capture.status+(if(Capture.current?.effects?.detectorWarning==true)"   •   Tracking unavailable" else "")+if(voice!=null && Capture.choice.mode==1)"   •   $level" else "")
             settingsButton.showText(if(Capture.current?.effects?.recording==2)"Settings   •   Recording" else if(live && Capture.current?.lit==true)"Settings   •   Flash on" else "Settings")
             settingsButton.isEnabled=!scanning
             val light=Capture.current
@@ -656,8 +674,7 @@ class Home : ScannerActivity() {
             flash.showText(if(active)"Flash on" else if(live && light?.ready==true && !available)"No flash" else "Flash off")
             flash.contentDescription=if(active)"Turn flash off" else if(available)"Turn flash on" else "Flash requires live video on a supported lens"
             if(flash.isSelected!=active)shade(flash,active)
-            val verb=if(state==2)"Resume" else "Start"
-            start.showText(if(state==3)"Pause" else when(Capture.mode){1->"$verb with mic";2->"$verb mic";else->verb})
+            showStartLabel(state==3,state==2)
             start.isEnabled=!scanning
             qr.visibility=if(scanning || Capture.peer==null)View.VISIBLE else View.GONE
             qr.showText(if(scanning)"Cancel" else "Scan PC QR")
@@ -670,24 +687,32 @@ class Home : ScannerActivity() {
             pair.visibility=if(Capture.peer==null)View.VISIBLE else View.GONE
             forget.visibility=if(Capture.peer!=null)View.VISIBLE else View.GONE
             for(b in listOf(usb,wifi,lens,mode,rate,qr,pair,forget)){
-                b.isEnabled=when(b){qr->!live;lens->!scanning&&Capture.mode!=2;mode,rate->!scanning&&(!live||Capture.current?.ready==true);else->!live&&!scanning}
+                b.isEnabled=when(b){qr->!live;lens->!scanning&&Capture.choice.mode!=2;mode,rate->!scanning&&(!live||Capture.current?.ready==true);else->!live&&!scanning}
                 b.alpha=if(b.isEnabled)1f else 0.45f
             }
             val battery=getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
             val heat=if(Build.VERSION.SDK_INT>=29)getSystemService(PowerManager::class.java).currentThermalStatus.coerceIn(0,6) else -1
             val thermal=listOf("Normal","Light","Warm","Hot","Critical","Emergency","Shutdown").getOrElse(heat){"Temperature unavailable"}
             detail.text=getString(R.string.status_detail,getString(if(Capture.front)R.string.front else R.string.rear),battery,thermal)
-            video.alpha=if((live&&Capture.mode!=2)||scanning)1f else 0f
+            video.alpha=if((live&&Capture.choice.mode!=2)||scanning)1f else 0f
             video.keepScreenOn=live||scanning
             ui.postDelayed(this,350)
         }
     }
     private fun TextView.showText(s:String){if(text.toString()!=s)text=s}
+    private fun showStartLabel(live:Boolean,paused:Boolean){
+        displayedMode=if(live)-1 else Capture.choice.mode
+        val verb=if(paused)"Resume" else "Start"
+        start.showText(if(live)"Pause" else when(displayedMode){
+            1->"$verb with mic";2->"$verb mic";else->if(paused)"Resume video" else "Start video"
+        })
+    }
     private fun request(op:Int){
-        if(op==1 && Capture.mode!=0 && checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
+        if(op==1 && !Capture.choice.valid(ticket))return
+        if(op==1 && Capture.choice.mode!=0 && checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED){
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),4);return
         }
-        if((op==2 || Capture.mode!=2) && checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){
+        if((op==2 || Capture.choice.mode!=2) && checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED){
             requestPermissions(arrayOf(Manifest.permission.CAMERA),op);return
         }
         if(op==2){scan();return}
@@ -700,15 +725,19 @@ class Home : ScannerActivity() {
             getPreferences(0).edit().putBoolean("asked",true).apply()
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),3);return
         }
-        try{startForegroundService(Intent(this,Capture::class.java))}catch(e:Exception){Capture.status="Open the app and try again"}
+        try{startForegroundService(Intent(this,Capture::class.java).putExtra("startTicket",ticket))}
+        catch(e:Exception){Capture.choice.select(0);Capture.status="Open the app and try again"}
     }
     override fun onRequestPermissionsResult(code:Int,names:Array<out String>,grants:IntArray){
         super.onRequestPermissionsResult(code,names,grants)
         if(code==3 || grants.firstOrNull()==PackageManager.PERMISSION_GRANTED)request(if(code==2)2 else 1)
-        else Capture.status=when(code){
+        else {
+            if(code!=2 && Capture.choice.valid(ticket))Capture.choice.select(0)
+            Capture.status=when(code){
             5->getString(R.string.network_denied)
             4->"Allow microphone access or choose video only"
             else->"Allow Camera in app permissions"
+            }
         }
     }
     private fun manual(){

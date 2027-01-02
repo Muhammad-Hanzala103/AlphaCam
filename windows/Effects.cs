@@ -56,7 +56,7 @@ internal sealed class Effects {
         new("De esser",0,100,0),
         new("Invert polarity",0,1,0),
         new("Noise suppression",0,1,0),
-        new("Recording mode",0,3,0,"Video with mic|Video only|Microphone WAV|Video plus separate WAV"),
+        new("Recording mode",0,3,1,"Video with mic|Video only|Microphone WAV|Video plus separate WAV"),
         new("Recording bitrate",2,60,16),
         new("Recording FPS",0,2,0,"Match camera|30 FPS|60 FPS"),
         new("Audio kbps",0,3,3,"128|192|256|320"),

@@ -47,7 +47,7 @@ class StudioLink internal constructor(private val prefs:android.content.SharedPr
             Dial("De esser",0,100,0),
             Dial("Invert polarity",0,1,0),
             Dial("Noise suppression",0,1,0),
-            Dial("Recording mode",0,3,0,"Video with mic|Video only|Microphone WAV|Video plus separate WAV"),
+            Dial("Recording mode",0,3,1,"Video with mic|Video only|Microphone WAV|Video plus separate WAV"),
             Dial("Recording bitrate",2,60,16),
             Dial("Recording FPS",0,2,0,"Match camera|30 FPS|60 FPS"),
             Dial("Audio kbps",0,3,3,"128|192|256|320"),

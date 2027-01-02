@@ -4,6 +4,7 @@
 <ItemGroup>
   <Compile Include="../windows/Effects*.cs"/>
   <Compile Include="../windows/SliderRow.cs"/>
+  <Compile Include="../windows/SettingsPages.cs"/>
   <Compile Include="../windows/StudioTheme.cs"/>
   <EmbeddedResource Include="../android/app/src/main/assets/fonts/*.ttf" LogicalName="%(Filename)%(Extension)" />
   <EmbeddedResource Include="../android/app/src/main/assets/effects.txt" LogicalName="effects.txt" />

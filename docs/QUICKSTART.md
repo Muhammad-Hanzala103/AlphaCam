@@ -1,8 +1,8 @@
-# AlphaCam 0.11.1
+# AlphaCam 0.11.2
 
 ## Live studio
 
-Install Windows 0.11.1 first, then Android 0.11.1. Paired devices keep their credentials. On Android 17 or later allow local network access for WiFi. USB remains available without this permission.
+Install Windows 0.11.2 first, then Android 0.11.2. Paired devices keep their credentials. On Android 17 or later allow local network access for WiFi. USB remains available without this permission.
 
 On your phone, tap **Camera** on the home screen. You can edit controls before you connect. The phone shows the last known values and sends only your pending edits when you reconnect. Windows supplies the other values. The live session synchronizes changes from either screen. To keep a recording private, file choices and recording permission stay on Windows. The studio resets when the Windows app exits.
 
@@ -86,7 +86,7 @@ In the Windows receiver, Settings and General control the local preview rate. Ch
 
 ## Phone microphone
 
-Stop streaming before changing media. On the phone open Settings and choose Video only, Video and microphone, or Microphone only. Save, then tap Start mic or Start with mic and allow microphone access if requested. Fresh launches always start in Video only. Voice boost on the phone raises quiet input by up to 24 dB before encoding. Turn it off for original levels. In microphone only mode, watch the peak level on both screens while you speak. Audio uses Opus at 48 kHz with a 320 kbps mono packet budget. The app prefers the built in stereo input and mixes to mono. Actual channel routing and precision depend on Android. The live Settings panel reports the available input. Audio is saved only when recording is started.
+Stop streaming before changing media. On the phone open Settings and choose Video only, Video and microphone, or Microphone only. Save, then tap Start mic or Start with mic and allow microphone access if requested. Pause, Stop, a lens switch or a disconnect resets sharing to Video only. Choose a mic mode again before starting if you need audio. Recording defaults to Video only. Voice boost on the phone raises quiet input by up to 24 dB before encoding. Turn it off for original levels. In microphone only mode, watch the peak level on both screens while you speak. Audio uses Opus at 48 kHz with a 320 kbps mono packet budget. The app prefers the built in stereo input and mixes to mono. Actual channel routing and precision depend on Android. The live Settings panel reports the available input. Audio is saved only when recording is started.
 
 In a DirectShow client choose AlphaCam Mic. It offers mono PCM at 48 kHz, with a 16 bit default for compatibility and 24 bit where the client can negotiate it. For calling apps install VB Audio Cable from its publisher, turn on Use CABLE Output for calling apps under Settings, Microphone in the Windows receiver and select CABLE Output as the microphone in the call. Leave speakers on your headphones. If the cable is installed but missing, open Windows Sound and show disabled devices in both lists. Enable CABLE Input under Playback and CABLE Output under Recording. For installed but disabled devices, the Enable call devices button attempts this repair. Save settings after enabling both devices. CABLE Input is a virtual destination used by the cable. Never select it as the speaker in a call. No sound plays through the speakers automatically. The PC audio panel has a mute switch, a level indicator and optional rumble filtering and noise reduction during pauses. Muting on Windows silences outputs. Stop on the phone to end capture.
 
